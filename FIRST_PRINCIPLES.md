@@ -349,5 +349,26 @@ change that requirement or convert completed machine work into live proof.
 - 2026-11-11 renewed prior-art search (Q35), desk research only: WASTE/WARP and Deltafin ran Kimi K3
   from SSD on MacBooks from late July 2026 (0.3-1 token/s, inference only, one lossy). No located
   project trains on the drive or keeps a verified, writable cartridge. Not exhaustive; no patent search.
+- 2026-11-11 first real model larger than admitted memory (Q47, bears on L03/L04). `Qwen/Qwen3-4B`
+  (git-sha1:1cfa9a72…, BF16, 8,056,447,931 bytes in seven files) was downloaded and verified on
+  `/Volumes/CassetteCartridge/LiveQwen4B` in 2,805 s (about 2.9 MB/s; the network delivered 4-9 MB/s,
+  so the drive's checkpoint flushes were the limit; per-minute record in `download-qwen4b.csv`).
+  Preparation first refused it with UNSUPPORTED_OPERATOR: the source declares a head width
+  (`head_dim` 128) that is not hidden width over heads, and normalizes queries and keys per head.
+  `compiler._native_graph` now reads a declared `head_dim` and binds `self_attn.q_norm`/`k_norm` to
+  the attention node; `pager` applies them before the rotary step. Preparation from the retained
+  download then SUCCEEDED in 1,345 s (root blake3:af8dd48e…, identity blake3:97e9760f…).
+  Run: "What is the capital of France? Answer in one sentence.", 64 tokens, SUCCEEDED in 5,958 s.
+  The model is 16,089,872,384 bytes as float32; admitted memory was 17.16e9 bytes and the 64-token
+  request needs more than that with the whole model resident, so admission took the working-set
+  route. Observed process footprint peaked at 13 GB; 159 GB moved on the drive, about 93 s per
+  token. Eviction now drops the cached weight whose next use is furthest ahead in the graph's
+  fixed node order. Comparison: the same question limited to 12 tokens fits whole-model admission;
+  it SUCCEEDED in 827 s and its text equals the first 12 tokens of the 64-token run. Open: system
+  swap rose from 1.4 GB to 5.3 GB during the paged run and to 6.3 GB during the whole-model run;
+  attribution to Cassette is not established, and Q47 forbids swap growth from Cassette's
+  allocation. 14 tests pass (`test_l02_native`, `test_l03_execution`, `test_s13_pager`,
+  `test_s17_broker`, `test_s19_compiler`, `test_s21_trainer`, `test_s22_trainer`). Records:
+  /Volumes/LaCie/drewwiberg-lacie/codex-runtime/cassette-paging-20261111
 
 Restoration evidence and the replaced documents: /Volumes/LaCie/drewwiberg-lacie/codex-runtime/cassette-first-principles-20261102T020519Z

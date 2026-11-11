@@ -3905,7 +3905,9 @@ def _native_graph(config: dict, tensors: list[dict], processor: dict | None) -> 
     if any(type(value) is not int or not 0 < value <= _MAX_ITEMS for value in dimensions.values()):
         _reject("METADATA_INSUFFICIENT", object_id, "source config lacks bounded positive graph dimensions")
     h, v, layers, heads, kv_heads, intermediate, context = dimensions.values()
-    if h % heads or (h // heads) % 2 or heads % kv_heads:
+    # A source may declare its head width; otherwise it is the hidden width divided among the heads.
+    head_dim = config.get("head_dim", h // heads if h % heads == 0 else None)
+    if type(head_dim) is not int or not 0 < head_dim <= _MAX_ITEMS or head_dim % 2 or heads % kv_heads:
         _reject("UNSUPPORTED_OPERATOR", object_id, "head dimensions cannot represent the declared grouped rotary attention")
     if config.get("hidden_act") != "silu" or any(config.get(name) not in (None, False, 0) for name in (
         "rope_scaling", "sliding_window", "attention_dropout", "cross_attention_hidden_size",
@@ -3961,8 +3963,8 @@ def _native_graph(config: dict, tensors: list[dict], processor: dict | None) -> 
         prefix = f"model.layers.{layer}."
         ref = lambda name: previous if name == "$input" else f"layer.{layer}.{name}"
         shapes = {
-            "norm": [h], "ffn_input": [h], "q": [h, h], "k": [kv_heads * (h // heads), h],
-            "v": [kv_heads * (h // heads), h], "projection": [h, h],
+            "norm": [h], "ffn_input": [h], "q": [heads * head_dim, h], "k": [kv_heads * head_dim, h],
+            "v": [kv_heads * head_dim, h], "projection": [h, heads * head_dim],
             "gate": [intermediate, h], "up": [intermediate, h], "down": [h, intermediate], "router": [experts, h],
         }
         recipe = NATIVE_GRAPH_RECIPES["attention"] + NATIVE_GRAPH_RECIPES["sparse" if experts else "dense"]
@@ -3974,7 +3976,11 @@ def _native_graph(config: dict, tensors: list[dict], processor: dict | None) -> 
             if operator == "norm":
                 parameters = {"eps": config["rms_norm_eps"]}
             elif operator == "attention":
-                parameters = {"layer": layer, "heads": heads, "kv_heads": kv_heads, "head_dim": h // heads, "base": config["rope_theta"]}
+                parameters = {"layer": layer, "heads": heads, "kv_heads": kv_heads, "head_dim": head_dim, "base": config["rope_theta"]}
+                if prefix + "self_attn.q_norm.weight" in inventory:
+                    # per-head query and key normalization, applied before the rotary step
+                    weights = [weight(prefix + f"self_attn.{side}_norm.weight", [head_dim]) for side in ("q", "k")]
+                    parameters["eps"] = config["rms_norm_eps"]
             elif operator == "experts":
                 parameters = {"top_k": top_k, "count": experts}
                 for expert in range(experts):
@@ -3991,7 +3997,7 @@ def _native_graph(config: dict, tensors: list[dict], processor: dict | None) -> 
     if used != set(inventory):
         _reject("METADATA_INSUFFICIENT", object_id, f"source contributions have no graph owner: {sorted(set(inventory) - used)}")
     return {"nodes": nodes, "context_limit": context, "vocabulary_size": v, "hidden_size": h,
-            "layers": layers, "heads": heads, "kv_heads": kv_heads, "head_dim": h // heads,
+            "layers": layers, "heads": heads, "kv_heads": kv_heads, "head_dim": head_dim,
             "intermediate_size": intermediate, "parameter_bytes": sum(math.prod(row["shape"]) * 4 for row in tensors),
             "dispatch_digest": _digest(NATIVE_OPERATORS), "contributions": sorted(used)}
 

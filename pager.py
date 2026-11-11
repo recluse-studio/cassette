@@ -3803,6 +3803,10 @@ class NativeTransformer:
         if self.purpose != "INFERENCE" or self.compiled or self.declared_peak_bytes > self.available_bytes:
             raise _error("MEMORY_BUDGET_EXCEEDED", self.root_digest, "Q7/Q47: native active representation", "native working weights, context, semantics and activation bound do not fit")
         self.weight_cache_bytes = working
+        self._weight_uses, self._node_index = {}, 0
+        for index, node in enumerate(graph["nodes"]):
+            for name in node["weights"]:
+                self._weight_uses.setdefault(name, []).append(index)
 
     def _weight(self, name: str, *, exact_source: bool = False):
         row = self.maps[name]
@@ -3811,8 +3815,6 @@ class NativeTransformer:
         prepared = self.compiled and not exact_source
         # Q47 admission already charges every native weight to memory, so one verified read serves the whole operation.
         if not prepared and name in self._weights:
-            if self.weight_cache_bytes is not None:
-                self._weights[name] = self._weights.pop(name)
             return self._weights[name]
         if prepared:
             pages = getattr(self, "compiled_exact_payloads", {})
@@ -3840,10 +3842,14 @@ class NativeTransformer:
             self._weights[name] = value
             if self.weight_cache_bytes is not None:
                 # Whatever the later checks leave of the admission is cache; a dropped weight is read and verified again.
+                # The graph runs its nodes in one fixed order every step, so the coldest weight is the one whose
+                # next use is furthest ahead in that cycle.
                 limit = self.available_bytes - self.declared_peak_bytes + self.weight_cache_bytes
                 held = sum(4 * item.size for item in self._weights.values())
-                for cold in tuple(self._weights):
-                    if held <= limit or cold == name:
+                count = len(self.graph["nodes"])
+                ahead = lambda item: min((use - self._node_index) % count for use in self._weight_uses[item])
+                for cold in sorted(self._weights, key=ahead, reverse=True):
+                    if held <= limit or not ahead(cold):
                         break
                     held -= 4 * self._weights.pop(cold).size
                 self.mx.clear_cache()
@@ -3894,7 +3900,7 @@ class NativeTransformer:
         values = {"tokens": tokens, "pixels": pixels}
         pending_kv = dict(kv)
         routes, usage, activations = [], [], {}
-        for node in self.graph["nodes"]:
+        for self._node_index, node in enumerate(self.graph["nodes"]):
             operator, names, parameters = node["operator"], node["weights"], node["parameters"]
             if operator not in NATIVE_OPERATORS:
                 raise _error("UNSUPPORTED_OPERATOR", node["id"], "Q30: generated native operator", "source graph names an absent operator")
@@ -3923,6 +3929,9 @@ class NativeTransformer:
                 layer, dimension = parameters["layer"], parameters["head_dim"]
                 q, k, v = [value.reshape(1, value.shape[0], heads, dimension).transpose(0, 2, 1, 3)
                            for value, heads in zip(inputs, (parameters["heads"], parameters["kv_heads"], parameters["kv_heads"]), strict=True)]
+                if names:
+                    q = mx.fast.rms_norm(q, weight(names[0]), parameters["eps"])
+                    k = mx.fast.rms_norm(k, weight(names[1]), parameters["eps"])
                 q = mx.fast.rope(q, dims=dimension, traditional=False, base=parameters["base"], scale=1.0, offset=position)
                 k = mx.fast.rope(k, dims=dimension, traditional=False, base=parameters["base"], scale=1.0, offset=position)
                 if layer in kv:
