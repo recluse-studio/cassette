@@ -3785,9 +3785,24 @@ class NativeTransformer:
         kv_bytes = 2 * graph["layers"] * graph["kv_heads"] * graph["head_dim"] * self.horizon * 4
         activation_bytes = self.horizon * max(graph["hidden_size"], graph["intermediate_size"], graph["vocabulary_size"]) * 4
         semantic_bytes = sum(math.prod(row["shape"]) for name, row in self.maps.items() if name.startswith("asset."))
-        self.declared_peak_bytes = graph["parameter_bytes"] + 8 * kv_bytes + 32 * activation_bytes + 4 * semantic_bytes + 8 * len(canonical_bytes(graph))
-        if self.declared_peak_bytes > self.available_bytes:
-            raise _error("MEMORY_BUDGET_EXCEEDED", self.root_digest, "Q7/Q47: native active representation", "complete native weights, context, semantics and activation bound do not fit")
+        fixed_bytes = 8 * kv_bytes + 32 * activation_bytes + 4 * semantic_bytes + 8 * len(canonical_bytes(graph))
+        self.declared_peak_bytes = graph["parameter_bytes"] + fixed_bytes
+        self.weight_cache_bytes = None
+        if self.declared_peak_bytes <= self.available_bytes:
+            return
+        # Q47: W is the weights one graph node holds at once; every other weight is cache C and is evicted
+        # coldest first. An experts node holds only its routed top_k, each expert being three matrices.
+        size = lambda name: 4 * math.prod(self.maps[name]["shape"])
+        working = 0
+        for node in graph["nodes"]:
+            sizes = sorted((size(name) for name in node["weights"]), reverse=True)
+            held = 3 * node["parameters"]["top_k"] if node["operator"] == "experts" else len(sizes)
+            # the newest weight is charged twice: its verified drive bytes and its array coexist while it loads
+            working = max(working, sum(sizes[:held]) + (sizes[0] if sizes else 0))
+        self.declared_peak_bytes = 2 * working + fixed_bytes
+        if self.purpose != "INFERENCE" or self.compiled or self.declared_peak_bytes > self.available_bytes:
+            raise _error("MEMORY_BUDGET_EXCEEDED", self.root_digest, "Q7/Q47: native active representation", "native working weights, context, semantics and activation bound do not fit")
+        self.weight_cache_bytes = working
 
     def _weight(self, name: str, *, exact_source: bool = False):
         row = self.maps[name]
@@ -3796,6 +3811,8 @@ class NativeTransformer:
         prepared = self.compiled and not exact_source
         # Q47 admission already charges every native weight to memory, so one verified read serves the whole operation.
         if not prepared and name in self._weights:
+            if self.weight_cache_bytes is not None:
+                self._weights[name] = self._weights.pop(name)
             return self._weights[name]
         if prepared:
             pages = getattr(self, "compiled_exact_payloads", {})
@@ -3821,6 +3838,15 @@ class NativeTransformer:
                 value = value + factors["scale"] * self.mx.matmul(b, a)
         if not prepared:
             self._weights[name] = value
+            if self.weight_cache_bytes is not None:
+                # Whatever the later checks leave of the admission is cache; a dropped weight is read and verified again.
+                limit = self.available_bytes - self.declared_peak_bytes + self.weight_cache_bytes
+                held = sum(4 * item.size for item in self._weights.values())
+                for cold in tuple(self._weights):
+                    if held <= limit or cold == name:
+                        break
+                    held -= 4 * self._weights.pop(cold).size
+                self.mx.clear_cache()
         return value
 
     def effective_tensor(self, tensor_id: str) -> bytes:

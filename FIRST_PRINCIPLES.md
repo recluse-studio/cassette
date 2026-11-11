@@ -329,5 +329,25 @@ change that requirement or convert completed machine work into live proof.
   principal's licence acceptance and read token); Qwen3-235B-A22B 470 GB, Apache-2.0; Qwen3-4B
   8.1 GB, Apache-2.0. Total 2,256 GB against 3.5 TB free. Measured Cassette transfer rate on this
   volume: 3.42 GB in 7,011 s (0.49 MB/s).
+- 2026-11-11 whole-model execution in less memory than the model (bears on Q47, L03, L04). The native
+  path already read each weight from the drive on first use and, for expert layers, only the routed
+  experts. Two faults kept it to models that fit in memory: admission charged every weight up
+  front, and a loaded weight was never released. `pager.NativeTransformer._admit` now, when the
+  whole model does not fit, admits the largest set of weights one graph node holds at once (Q47's
+  W) and treats every other weight as cache (Q47's C); `_weight` drops the coldest cached weights
+  past the admitted bytes, and a dropped weight is read and verified from the drive again. Inference
+  only; training, observation and the compiled path keep the whole-model rule. Check on Live160
+  (649,669,632 bytes of weights): with full memory, 111 weight reads; with admitted memory cut to
+  551,115,060 bytes, 666 weight reads, runtime peak 386,188,300 bytes. Both runs produced the same
+  six tokens and the same logits to the last digit. Every weight of the model is used at source
+  precision; nothing is approximated or left out. Not yet run on a model larger than the Air's
+  actual memory. 12 tests pass (`test_l02_native`, `test_l03_execution`, `test_s13_pager`,
+  `test_s17_broker`, `test_s21_trainer`, `test_s22_trainer`). Driver and output:
+  /Volumes/LaCie/drewwiberg-lacie/codex-runtime/cassette-paging-20261111
+- 2026-11-11 Drew's direction: no SSD and no speed work for now; no half models. The August compiled
+  path covers only the output matrix and is not to be presented as the big-model result.
+- 2026-11-11 renewed prior-art search (Q35), desk research only: WASTE/WARP and Deltafin ran Kimi K3
+  from SSD on MacBooks from late July 2026 (0.3-1 token/s, inference only, one lossy). No located
+  project trains on the drive or keeps a verified, writable cartridge. Not exhaustive; no patent search.
 
 Restoration evidence and the replaced documents: /Volumes/LaCie/drewwiberg-lacie/codex-runtime/cassette-first-principles-20261102T020519Z
