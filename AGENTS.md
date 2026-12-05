@@ -14,16 +14,22 @@
 
 # AGENTS.md — Cassette build rules
 
-## Current direction — original August specification
+## Current direction — 2026-12-04 express route
 
-Drew's first-principles instruction restores the specification at August source
-`074f594a0bacc4c08e953acf4539f129eb1f041d` and withdraws later scope additions.
-Read IMPLEMENTATION.md and FIRST_PRINCIPLES.md for the restored queue and status.
-Do not reinstate later campaign graphs, test inventories, reviewer conditions or
-L05–L10 mandates as requirements. Existing implementation may satisfy original
-requirements; its age or test name neither admits nor disqualifies it.
-No new stage, acceptance condition or secondary-agent review is authorized.
-The restoration itself does not resume the build. Keep the worklog in
+Drew's 2026-12-04 instruction sets the express route to completion:
+- No big or frontier model is required (Kimi K3, Llama-4-Scout, Qwen3-235B, Qwen3-30B,
+  and the F4/F5 compiled big-model gates are withdrawn).
+- Micro models downloaded directly to the external drive are accepted.
+- Ollama is the sole required live client (and Ollama micro-model downloads are accepted
+  alongside Hugging Face micro models used for native training).
+- Completion proves external-drive qualification, verified micro-model download with
+  interrupt/resume, preparation, real drive-resident adapter training (SFT, DPO, and
+  continued pretraining with atomic child publication), serving the trained child
+  through the Ollama client, and a green full test suite plus clean ledger.
+
+Read IMPLEMENTATION.md, research/ACCEPTANCE_MATRIX.yaml, and FIRST_PRINCIPLES.md for the
+express-route queue and live results. Withdrawn October campaign files, L05–L10 mandates,
+and secondary-agent review requirements remain removed. Keep the worklog in
 FIRST_PRINCIPLES.md and re-read the latest direction before each action.
 
 Work directly in the existing primary LaCie checkout. Do not create or use
@@ -117,7 +123,6 @@ traded for fewer lines. After correctness, fewer lines beat everything ranked be
     "sources.py": ["Q52"],
     "store.py": ["Q57"],
     "trainer.py": ["Q21"],
-    "tools/campaign.py": ["Q80"],
     "tools/capture_fixture.py": ["Q40"],
     "tools/genschema.py": ["Q33"],
     "tools/ledger.py": ["Q29"],

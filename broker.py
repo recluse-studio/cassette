@@ -88,6 +88,7 @@ from store import (
     model_identity,
     page_locations,
     pin_generation,
+    read_training_page,
     recover_generation,
     remove_revision as remove_store_revision,
     pause_capacity_claim,
@@ -3368,11 +3369,17 @@ class CanonicalBroker:
             if request.get("target") != parent["identity"]:
                 _reject("IDENTITY_MISMATCH", operation_id, "training target differs from the frozen parent")
             verify_native_bundle(cartridge, state["parent_root"], exact_source=True)
-            runtime = NativeTransformer(cartridge, state["parent_root"], profile, operation_id, state["job_id"], purpose="EXACT_SOURCE_TRAINING")
+            horizon = max(
+                len(seq["tokens"])
+                for page_digest in state["dataset"]
+                for seq in json.loads(read_training_page(cartridge, checkpoint, page_digest)).values()
+                if isinstance(seq, dict) and isinstance(seq.get("tokens"), list)
+            )
+            runtime = NativeTransformer(cartridge, state["parent_root"], profile, operation_id, state["job_id"], purpose="EXACT_SOURCE_TRAINING", horizon=horizon)
             reference = None
             if state["reference_root"]:
                 verify_native_bundle(cartridge, state["reference_root"], exact_source=True)
-                reference = NativeTransformer(cartridge, state["reference_root"], profile, operation_id, state["job_id"], purpose="EXACT_SOURCE_TRAINING")
+                reference = NativeTransformer(cartridge, state["reference_root"], profile, operation_id, state["job_id"], purpose="EXACT_SOURCE_TRAINING", horizon=horizon)
             while not state["complete"]:
                 state, batch, adapters = native_training_inputs(cartridge, checkpoint, manifest)
                 result = runtime.objective(state["operation"], batch, adapters,

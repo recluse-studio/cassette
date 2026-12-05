@@ -85,7 +85,7 @@ def test_q78_completed_map_resolves_each_owner_to_one_direct_cited_proof():
     assert check_removal_map(REPO, files, authorities) == ("ran", [])
     removal_map, errors = load_removal_map(REPO)
     assert errors == [] and removal_map is not None
-    assert len(removal_map) == 14
+    assert len(removal_map) == 13
     for target, rows in removal_map.items():
         assert len(rows) == 1
         node = removal_proof_node(REPO, target, rows[0])

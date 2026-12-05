@@ -1,8 +1,31 @@
 # Cassette — Remit
 
 Originally written as the project's opening statement. Amended 2026-08-05 to record my
-clarifications of intent, given in direct conversation. The amended text below is authoritative
-and governs every other document in this repository.
+clarifications of intent, and amended 2026-12-04 to adopt the express route to completion.
+The amended text below is authoritative and governs every other document in this repository.
+
+## Express-route amendment (2026-12-04)
+
+At Drew's instruction on 2026-12-04, Cassette finishes on an express route focused on the core
+drive-resident workflow:
+
+- **No big or frontier model is required.** The Kimi K3 frontier-level requirement, the large
+  multi-hundred-gigabyte models (Llama-4-Scout, Qwen3-235B, Qwen3-30B), and the big-model
+  compiled falsification gates (F4/F5) are withdrawn.
+- **Micro models are accepted.** Downloading, preparing, running, and training micro models
+  (such as 135M-parameter models) directly on the external LaCie drive satisfies the remit.
+- **Ollama only for live client proof.** Serving the drive-resident trained model through the
+  real Ollama client (with Ollama micro-model download verified alongside Hugging Face
+  SafeTensors micro-model training) satisfies the client and source requirements. Other
+  protocol adapters remain implemented and tested in the machine suite.
+- **Core proof:** verify the external drive, download a micro model straight to the drive with
+  interrupt/resume and digest checks, prepare it on the drive, run real drive-resident adapter
+  training (fine-tuning, preference training, and continued pretraining) without moving model
+  or training files onto the Mac's internal disk, serve the trained child model through Ollama,
+  and pass the complete test suite and code-accounting ledger.
+
+The original August 2026 remit text is preserved below for historical context; where it calls
+for a frontier-class model or multi-client live proof, the 2026-12-04 amendment above governs.
 
 ## Purpose
 

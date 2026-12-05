@@ -100,8 +100,17 @@ def test_q21_q24_q25_q72_q73_native_objectives_windows_and_publication(tmp_path)
                 assert native_training_state(cartridge, checkpoint, manifest)['window'] == 1
             request = {'protocol_version': '1', 'operation': 'train' , 'target': load_root(cartridge, root)['identity'],
                        'idempotency_key': 'train-'+operation, 'arguments': {'checkpoint_root': checkpoint, 'manifest_digest': manifest}}
+            train_profile = PROFILE
+            if operation == 'ADAPTER_SFT':
+                # Q23/Q47: broker.train_native sizes memory admission to the frozen training dataset horizon, not context_limit.
+                bounded = NativeTransformer(cartridge, root, PROFILE, 'bounded', 'blake3:'+'0'*64,
+                                            purpose='EXACT_SOURCE_TRAINING', horizon=len(sequence['tokens']))
+                assert bounded.declared_peak_bytes < runtime.declared_peak_bytes
+                target_avail = bounded.declared_peak_bytes * 4 + 32_768
+                assert target_avail < runtime.declared_peak_bytes * 4
+                train_profile = {**PROFILE, 'other_observed_bytes': runtime.available_bytes - target_avail}
             with closing(CanonicalBroker(cartridge/'operations')) as broker:
-                operation_result = asyncio.run(broker.train_native(request, cartridge, PROFILE, owner))
+                operation_result = asyncio.run(broker.train_native(request, cartridge, train_profile, owner))
                 assert operation_result['state'] == 'SUCCEEDED', operation_result
                 record = broker._load(operation_result['operation_id'])
                 output = record['result']
