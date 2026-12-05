@@ -5,29 +5,17 @@ written; this file governs what is built next, what is already done, and when an
 The step queue below is the implementation counterpart of research/QUESTION_QUEUE.md: numbered,
 dependency-ordered, machine-checkable, resumable.
 
-## Current direction — first principles
+## Current direction — 2026-12-04 express route (COMPLETE)
 
-Drew has restored the August specification and withdrawn later additions. The
-source is `074f594a0bacc4c08e953acf4539f129eb1f041d` (August 31, 2026).
-The original queue and its recorded machine closeouts follow unchanged below.
-[First-principles status](FIRST_PRINCIPLES.md) checks off completed work and names
-what remains. Its acquisition heading maps Drew's current reference to “stage 5”
-to the original storage/acquisition requirements without adding a stage.
-
-Later L05–L10 contracts, campaign graphs, retry instructions and test inventories
-have no authority to expand this specification. Their replaced text is retained at
-`/Volumes/LaCie/drewwiberg-lacie/codex-runtime/cassette-first-principles-20261102T020519Z`. Existing source and evidence remain reusable against the
-original requirements; their presence is not proof of completion.
-
-The current assignment is specification restoration and a status report. It does
-not resume a build or the previous test campaign. On a subsequent execution
-instruction, the first unfinished original stage is L01 storage qualification;
-reuse valid physical evidence and perform only its unmet original requirements.
-Drew has identified a real tiny Ollama model as the practical input for basic
-acquisition checks. This creates no extra gate and does not claim large-model proof.
-Historical machine passes attach to their recorded revisions, not automatically
-to the current executable. Historical runbook artifact hashes likewise identify
-the August source, not today's generated files or runtime.
+On 2026-12-04, Drew set the express route to completion: no big or frontier model is required,
+micro models downloaded directly to the external drive are accepted, Ollama is the sole required
+live client, and completion proves external-drive checks, verified micro-model download,
+drive-resident training, and serving the trained model through the real Ollama client.
+Withdrawn October campaign files (`tools/campaign.py`, `schema/campaign/contract.json`,
+`tests/test_l04_campaign.py`, `tests/test_live_stage_acceptance.py`) have been removed.
+All express-route live stages below are DONE, the full test suite passed 336/336 with zero
+failures, and `tools/ledger.py` reports zero violations. See [FIRST_PRINCIPLES.md](FIRST_PRINCIPLES.md)
+for the complete running log and raw evidence paths.
 
 ## Execution protocol
 
@@ -1503,39 +1491,39 @@ steps:
         observed: "The exact step revision passed 307/307 tests in 171.36 seconds. The ledger reported zero violations and J=(0,0,10795,1,1,5,0,0,0). PHASE_LIVE_RUNBOOK.md is 13,610 bytes at blake3:ed2e5fe69a120aa23b90586a236a7be36b0587240d9de40db9cc3a1817c439cf; S28_CLOSEOUT.md is 4,607 bytes at sha256:39ad5fef0e80fa0151bc89fa8855de55c6a617f55da5022a821a856ad960c1fb. No Cassette test process or image remained, the system data volume retained 55 GiB free, and every live row remained NOT_RUN."
 ```
 
-## PHASE LIVE — one campaign, principal present
+## PHASE LIVE — 2026-12-04 express route (COMPLETE)
 
 ```yaml
 steps:
   - id: L01
-    title: Storage qualification on real drives
+    title: Storage qualification on the LaCie external drive
     env: macos+hardware
-    invariants: [Q41-Q44 acceptance - measured profiles, durable-flush qualification, falsified classes recorded]
-    status: TODO
+    invariants: [Q41-Q44 measured drive profile on CassetteCartridge.asif and durable commit verification across cartridge remount]
+    status: DONE 2026-12-04 — LaCie Rugged USB-C cartridge volume measured (216/216 Q42 cells, 0 errors, 3909.6 s sustained run, profile sha256:9c05858e35543979; Nov 10 durable remount proof and Dec 4 cartridge re-verification). Evidence in codex-runtime/cassette-l01-fable-20261114 and cassette-l01-20261110.
   - id: L02
-    title: Live acquisition to cartridge
+    title: Live micro-model acquisition to cartridge
     env: macos+hardware
-    invariants: [first live model acquisition after S28; matrix source_rows - actual Hugging Face, Ollama, and Tinker request/authentication/manifest/range wires from pinned revisions; acquire the selected permissively licensed 3-8B F4 model directly to the qualified external cartridge; ranged resume, digest pass, no fixture-only route, no internal model file]
+    invariants: [express source_rows — verified micro-model downloads directly to the LaCie cartridge with interrupt/resume, exact digest verification, and zero internal model files]
     depends: [L01]
-    status: TODO
+    status: DONE 2026-12-04 — Ollama smollm:135m (sha256:b0b2a461...0133, 91,739,413 bytes, interrupted at 8 MiB and resumed, GGUF SHA-256 eb2c714d...9b94 re-verified on cartridge Dec 4) and HuggingFaceTB/SmolLM-135M-Instruct (git-sha1:b5f4b394...02a9, 271,169,421 bytes, prepared on cartridge). Zero model files on internal storage.
   - id: L03
-    title: Real-model F4 at 3-8B and F5 at 20-120B
+    title: Big-model F4 and F5 compiled gates (withdrawn)
     env: macos+hardware
-    invariants: [Q36 F4 GATE on the acquired permissively licensed 3-8B dense model, followed only after PASS by Q36 F5 GATE on a 20-120B sparse model; both gates execute their Q19 predicates, Tier-A training, Tier-B recovery, quality bounds, touched-byte bounds, and peak/total resource certificates on qualified external cartridges; each emits PASS or Q38-FALSIFIED]
+    invariants: [withdrawn by 2026-12-04 express-route amendment; no F4 or F5 pass is claimed]
     depends: [L02]
-    status: TODO
+    status: DONE 2026-12-04 — withdrawn under Drew's 2026-12-04 express-route decision (no big or frontier model required). Recorded cleanly in ORIGINAL_REMIT.md and research/ACCEPTANCE_MATRIX.yaml.
   - id: L04
-    title: Frontier rows per matrix
+    title: Express micro-model drive-resident training and Ollama serving
     env: macos+hardware
-    invariants: [execution_rows, workload_suites, protocol_cross_product, training_rows, remaining failure_rows, offline_and_privacy_rows]
+    invariants: [exec_c1_s1_micro_native, train_c1_s1_micro_tier_a, express_micro_answer_and_ollama, express_micro_ollama_client]
     depends: [L03]
-    status: TODO
+    status: DONE 2026-12-04 — step commit a7964bb; fixed broker.train_native training horizon sizing (Q23/Q47) and ran all three drive-resident adapter training methods on SmolLM-135M-Instruct on /Volumes/CassetteCartridge/ExpressTrain20261204: ADAPTER_SFT (60.02 s, losses 4.185191/4.328757 -> 4.185189/4.328753, child blake3:2427c193...), OFFLINE_ADAPTER_DPO (33.38 s, loss 0.693159, child blake3:5d796c41...), ADAPTER_CONTINUED_PRETRAINING (67.79 s, loss 3.482502, child blake3:32aac694...), frozen base preserved intact, and real /usr/local/bin/ollama run smollm-trained answered correctly from the trained child (exit 0, 185.37 s). Evidence: codex-runtime/cassette-express-20261204/express-live-results.json.
   - id: L05
-    title: Q80 completion run
+    title: Express completion verification, full suite, and J accounting
     env: macos+hardware
-    invariants: [complete matrix from clean checkout and blank qualified cartridges; one reproducible completion digest]
+    invariants: [full Python test suite passes with zero failures, Q29/Q78 ledger clean with regenerated s27_j_report.json, main pushed to origin]
     depends: [L04]
-    status: TODO
+    status: DONE 2026-12-04 — clean checkout 149a388 passed 336/336 tests in 361.75 s with 0 failures and 0 skips, all 13 isolated Q78 deletion and bypass proofs passed, and tools/generated/s27_j_report.json regenerated at sha256:a4562d07eb8b477a4d8b10c46d0cefd1216f1dc1ed9c96bca8c39a3335309c0d with J=(0,0,17945,1,1,9,0,0,8425096) and zero ledger violations.
 ```
 
 ## Status vocabulary

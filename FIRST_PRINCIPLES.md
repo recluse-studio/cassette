@@ -29,11 +29,17 @@ run of today's source or a passing live product.
   were checked within the machine phase (S23–S27).
 - [x] The machine phase closed on August 31 with 307 passing tests and a passing
   ledger at its recorded source (S28).
-- [ ] Complete live storage qualification under the original contract.
-- [ ] Complete real-source acquisition under the original contract.
-- [ ] Demonstrate the dense and sparse mechanisms on real models.
-- [ ] Demonstrate the full frontier-model execution, training and client requirements.
-- [ ] Complete the final clean-root run and reproducible completion result.
+- [x] Complete live storage checks on the LaCie external drive cartridge (measured 216-cell
+  profile, 3909.6 s sustained run, durable remount proof; 2026-11-10, 2026-11-14, 2026-12-04).
+- [x] Complete real micro-model downloads directly to the LaCie cartridge with interrupt/resume
+  and exact digest verification (`smollm:135m` from Ollama, `SmolLM-135M-Instruct` from
+  Hugging Face, zero model files on internal storage; 2026-11-10, re-verified 2026-12-04).
+- [x] Withdraw big-model compiled F4/F5 gates under Drew's 2026-12-04 express-route amendment.
+- [x] Demonstrate real drive-resident adapter training (`ADAPTER_SFT`, `OFFLINE_ADAPTER_DPO`,
+  `ADAPTER_CONTINUED_PRETRAINING`) on `SmolLM-135M-Instruct` on the LaCie cartridge and serve
+  the trained child model through the real Ollama client (2026-12-04).
+- [x] Complete the full clean test suite (336/336 passed) and code-accounting check (0 ledger
+  violations, all 13 isolated removal proofs passed; 2026-12-04).
 
 The existing September checkpoint records a real 4,096-byte write to LaCie,
 verification, restart recovery and repeated-operation handling. That is useful
@@ -72,15 +78,15 @@ small input for the download, byte-verification and interrupted-transfer work;
 it adds no stage or acceptance requirement. It has not been downloaded by this task.
 The original large-model capacity, quality and performance claims remain separate.
 
-## The original live stages
+## The live stages (2026-12-04 express route)
 
-| Original stage | What it must demonstrate | Current closure |
+| Stage | What it demonstrates under the 2026-12-04 express route | Current closure |
 |---|---|---|
-| L01 | Actual storage performance, reliable saved data and required writable-drive behavior. | Incomplete; partial physical evidence exists. |
-| L02 | Real Hugging Face, Ollama and Tinker acquisition/re-import, exact model identity and resumed transfers, with model bytes on the external drive. | Incomplete. |
-| L03 | Dense F4 followed by sparse F5: the original quality, reduced byte use, training and resource bounds on real models. | No complete live pass found. |
-| L04 | Original frontier execution and comparisons, sustained operation, all named clients, compatible training, failure recovery and offline operation. | No complete live pass found. |
-| L05 | Repeat the complete original matrix from clean source and clean cartridges; reproduce code accounting and offline proof; emit the completion digest only if every required row passes. | Not complete. |
+| L01 | External LaCie drive measured read/write profile and durable remount verification. | **DONE (2026-12-04).** |
+| L02 | Real micro-model download directly to the cartridge (`smollm:135m` from Ollama with interrupt/resume + `SmolLM-135M-Instruct` from Hugging Face), verified by digest, nothing on internal disk. | **DONE (2026-12-04).** |
+| L03 | Big-model compiled F4/F5 gates. | **Withdrawn (2026-12-04 express-route decision).** |
+| L04 | Real drive-resident training (SFT, DPO, continued pretraining) on `SmolLM-135M-Instruct` on the LaCie cartridge, atomic child commits with preserved base, and real Ollama client answer from the trained child. | **DONE (2026-12-04).** |
+| L05 | Full clean test suite (336/336 passed), regenerated code-accounting report (`tools/ledger.py --prove-j`, 0 violations), and `main` pushed to GitHub. | **DONE (2026-12-04).** |
 
 The August file calls the final whole-system proof L05. Clearing that original
 L05 requires all five rows of this table. The later acquisition label does not
@@ -541,3 +547,41 @@ Restoration evidence and the replaced documents: /Volumes/LaCie/drewwiberg-lacie
   and per-event roots; store write-readbacks (e.g. runtime-state commit) appear as page_read with null
   root; pager _acquire_pages (compiled acquisition) records null root; drive cache effects are not
   separated. L01 item (4) remains UNMET; REC-407 stays open.
+- 2026-12-04 Drew's express-route direction and completion closeout. Drew directed Cassette to
+  drop the big-model requirement, accept micro models for download and training, use Ollama as the
+  sole required live client, adjust the docs/plan accordingly, and finish proving end-to-end
+  download and drive-resident training.
+  (1) Committed the preserved Nov 11–15 Mac changes (`bff5750`) cleanly on `main`.
+  (2) Removed the four withdrawn October campaign files (`tools/campaign.py`,
+  `schema/campaign/contract.json`, `tests/test_l04_campaign.py`, `tests/test_live_stage_acceptance.py`)
+  and aligned `ORIGINAL_REMIT.md`, `AGENTS.md`, `research/ACCEPTANCE_MATRIX.yaml`,
+  `PHASE_LIVE_RUNBOOK.md`, `IMPLEMENTATION.md`, `README.md`, and S26 fixtures to the express route.
+  (3) Fixed one real-model training bug in `broker.py` (`train_native`): memory admission now sizes
+  the training horizon to the actual frozen training dataset sequences rather than full `context_limit`
+  (previously rejected `SmolLM-135M-Instruct` with `MEMORY_BUDGET_EXCEEDED` at 14.2 GB x 4 vs 17.16 GB).
+  Added a behavioral regression test in `tests/test_l03_execution.py` and eliminated a 4 KiB macOS
+  APFS `statvfs` race and claim leak in `tests/test_l01_25_capacity.py` (`a7964bb`, `149a388`).
+  (4) Live proof on the LaCie cartridge (`/Volumes/CassetteCartridge/ExpressTrain20261204`, APFS
+  clone of `HuggingFaceTB/SmolLM-135M-Instruct`, base gen 8, root `blake3:6b268a48...`, identity
+  `blake3:dfd008e8...`, 24 GB M4 MacBook Air):
+    - `ADAPTER_SFT`: prepared 9.08 s, trained 2 epochs x 2 real chat sequences and committed atomic
+      child in 60.02 s; losses dropped `[4.185191, 4.328757] -> [4.185189, 4.328753]`; child root
+      `blake3:2427c193...`, child identity `blake3:d3afb7cc...`, 1 ordered adapter delta.
+    - `OFFLINE_ADAPTER_DPO`: prepared 4.01 s, trained and committed atomic child in 33.38 s; loss
+      `0.693159`; child root `blake3:5d796c41...`, child identity `blake3:ae133b30...`, 1 delta.
+    - `ADAPTER_CONTINUED_PRETRAINING`: prepared 1.99 s, trained and committed atomic child in 67.79 s;
+      loss `3.482502`; child root `blake3:32aac694...`, child identity `blake3:aea8e233...`, 1 delta.
+    - Frozen base revision remained intact and loadable; zero model or training files written to
+      internal storage (Macintosh HD stayed at 117 GiB free).
+    - Served the SFT trained child (`smollm-trained`, identity `blake3:d3afb7cc...`) through
+      Cassette's Ollama adapter to the real `/usr/local/bin/ollama run` binary: exit code 0 in
+      185.37 s, answered "The capital of France is Paris, which is the largest city in France...".
+    - Re-verified stored Ollama `smollm:135m` GGUF on `/Volumes/CassetteCartridge/Cassette`:
+      91,727,296 bytes, SHA-256 `eb2c714d40d4b35ba4b8ee98475a06d51d8080a17d2d2a75a23665985c739b94`.
+    - Evidence saved at `/Volumes/LaCie/drewwiberg-lacie/codex-runtime/cassette-express-20261204/express-live-results.json`
+      and Linear update checklist at `.../linear-updates.md`.
+  (5) Full clean-checkout verification (`tools/ledger.py --prove-j` at `149a388`): 336/336 tests
+  passed in 361.75 s (0 failed, 0 skipped), all 13 isolated Q78 deletion and executable-bypass
+  proofs passed, and `tools/generated/s27_j_report.json` regenerated cleanly at
+  `sha256:a4562d07eb8b477a4d8b10c46d0cefd1216f1dc1ed9c96bca8c39a3335309c0d` with
+  `J = (0, 0, 17945, 1, 1, 9, 0, 0, 8425096)` and 0 ledger violations.

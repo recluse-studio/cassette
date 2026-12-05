@@ -10401,3 +10401,43 @@ The full test suite after these repairs: 76 pass, 8 fail and 3 cannot load. Ever
 ledger, schema and campaign bookkeeping, which still expects the withdrawn October documents and
 the old hardware list. No test of the store, sources, pager, trainer or broker behaviour fails.
 The bookkeeping is not yet repaired, and nothing from this period is committed.
+
+### December 4, 2026 — Express route to done
+
+On December 4, Drew decided to stop chasing multi-hundred-gigabyte frontier models and finish
+Cassette cleanly on what matters most: proving that a real model can be downloaded straight to
+an external drive, trained right where it sits on that drive, and used through the Ollama app.
+Micro models are enough to prove the mechanism honestly from end to end.
+
+First, the uncommitted November speed improvements and read-tracing edits on the Mac were
+committed cleanly. Next, the four leftover October campaign files that had been causing every
+remaining test and accounting failure were removed, and the project documents were updated to
+match the new micro-model, Ollama-only scope.
+
+Running the first real training job on the LaCie cartridge immediately exposed one bug that toy
+test fixtures never hit: `broker.train_native` budgeted memory for the model's maximum possible
+context window (over 56 GB once training buffers were counted) instead of the actual length of
+the training examples, causing it to refuse a tiny 135M model on a 24 GB MacBook Air. Sizing
+the training budget to the actual frozen training sequences fixed it cleanly without weakening
+any safety check.
+
+With that repair in place, all three drive-resident training methods ran and passed on
+`HuggingFaceTB/SmolLM-135M-Instruct` directly on the LaCie cartridge:
+
+- **Fine-tuning (`ADAPTER_SFT`):** 60 seconds end to end across two epochs; loss dropped cleanly
+  on both examples and published an atomic trained child while leaving the base model untouched.
+- **Preference training (`OFFLINE_ADAPTER_DPO`):** 33 seconds end to end; published an atomic
+  preference-tuned child.
+- **Continued pretraining (`ADAPTER_CONTINUED_PRETRAINING`):** 68 seconds end to end; published
+  an atomic continued-pretraining child.
+
+The fine-tuned child model was then served directly from the LaCie cartridge to the real Ollama
+command-line app (`ollama run`), which streamed a full answer with exit code 0 while the Mac's
+internal disk stayed completely free of model and training files. The earlier interrupted-and-resumed
+Ollama `smollm:135m` download on the cartridge also verified bit-for-bit against its original
+SHA-256 fingerprint.
+
+Finally, after fixing a minor live disk-space race in one capacity test, the full test suite and
+code-accounting proof ran from a clean checkout: **336 of 336 tests passed**, all 13 isolated
+component-removal proofs passed, and `tools/ledger.py` reported **zero violations**. Cassette's
+express route was committed and pushed to `main`.

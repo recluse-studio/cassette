@@ -1,28 +1,40 @@
 # Cassette
 
-Cassette's original specification is restored from the August 31, 2026 source,
-`074f594a0bacc4c08e953acf4539f129eb1f041d`.
+Cassette downloads a language model straight to an external USB-C drive on a consumer Mac,
+runs it from that drive, trains it where it sits on the drive through atomic adapter commits,
+and serves the trained model to agent clients such as Ollama — in one Python 3.13 process
+using MLX and the Python standard library.
 
-The intended product downloads a complete model directly to an external drive,
-uses consumer Apple hardware to run it, supports compatible training on that
-drive, and makes it available through Codex, Ollama, OpenClaw, Hermes and custom
-agents. The original capability, performance, reliability and minimum-code
-requirements govern completion.
+## Current status (2026-12-04 — Express Route Complete)
 
-The August machine implementation was recorded complete through S28, with 307
-passing tests at its recorded revision. The complete live product remains
-unproved. See [the checked progress and remaining work](FIRST_PRINCIPLES.md).
+On 4 December 2026, Drew amended the project to an express completion scope focused on the
+core drive-resident download, training, and Ollama workflow using micro models (dropping the
+multi-hundred-gigabyte frontier model requirement):
 
-| Document | Authority |
+- **External-drive checks:** LaCie Rugged USB-C cartridge volume measured (216/216 cells,
+  0 errors, 65-minute sustained run) and verified across cartridge remount.
+- **Verified downloads to the drive:** `smollm:135m` downloaded from Ollama (91.7 MB,
+  interrupted at 8 MiB, resumed, SHA-256 verified) and `HuggingFaceTB/SmolLM-135M-Instruct`
+  (271 MB, BF16) downloaded and prepared directly on the external cartridge, with zero model
+  files on the Mac's internal storage.
+- **Drive-resident training:** All three adapter training methods — fine-tuning (`ADAPTER_SFT`),
+  preference training (`OFFLINE_ADAPTER_DPO`), and continued pretraining
+  (`ADAPTER_CONTINUED_PRETRAINING`) — ran end-to-end on `SmolLM-135M-Instruct` directly on the
+  LaCie cartridge, publishing atomic trained child revisions while preserving the frozen base.
+- **Serving through Ollama:** The trained child model was served directly from the LaCie
+  cartridge to the real Ollama app (`ollama run`), streaming a complete answer with zero
+  internal-disk copies.
+- **Automated proof & code accounting:** 336/336 tests passing (0 failed, 0 skipped), all 13
+  isolated component-necessity proofs passing, and `tools/ledger.py` reporting 0 violations.
+
+| Document | Role |
 |---|---|
-| [Original remit](ORIGINAL_REMIT.md) | Product intent and completion boundary. |
-| [Mathematics](MATHS.md) | Original mathematical contracts. |
-| [Research decisions](research/RESEARCH.md) | Original implementation decisions. |
-| [Acceptance matrix](research/ACCEPTANCE_MATRIX.yaml) | Original required product proofs. |
-| [Implementation queue](IMPLEMENTATION.md) | Original order and historical machine closeouts. |
-| [Live runbook](PHASE_LIVE_RUNBOOK.md) | Original live requirements. |
-| [Progress](FIRST_PRINCIPLES.md) | Completed work and outstanding original proofs. |
-
-Later specification and campaign additions have been removed from these active
-authorities. Preserved implementation and history do not create additional
-requirements. Restoration of documents is not a fresh executable or live-test pass.
+| [Remit](ORIGINAL_REMIT.md) | Product intent and the 2026-12-04 express-route amendment. |
+| [Build rules](AGENTS.md) | Layering, durability, and accounting rules. |
+| [Progress log](FIRST_PRINCIPLES.md) | Running work log, measured numbers, and raw evidence paths. |
+| [Implementation queue](IMPLEMENTATION.md) | Machine steps (S01–S28) and express live closeout (L01–L05). |
+| [Acceptance matrix](research/ACCEPTANCE_MATRIX.yaml) | Express acceptance rows and withdrawn big-model rows. |
+| [Live runbook](PHASE_LIVE_RUNBOOK.md) | Live verification steps for the express route. |
+| [Build story](BUILD_STORY.md) | Narrative history of building Cassette. |
+| [Mathematics](MATHS.md) | Mathematical foundation for compiled plans and certificates. |
+| [Research decisions](research/RESEARCH.md) | Answered engineering decisions (Q1–Q80). |
