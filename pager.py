@@ -3690,7 +3690,7 @@ class NativeTransformer:
         if self.compiled and root["provenance"]["revision_kind"] == "tuned":
             raise _error("CAPABILITY_MISMATCH", root_digest, "Q70/Q75: compiled training invalidation", "trained compiled parent requires certificate regeneration before inference")
         self.training = []
-        self._weights = {}
+        self._weights, self._page_users, self._partial = {}, None, {}
         for delta in root["deltas"]:
             manifest = json.loads(read_training_page(cartridge, root_digest, delta["manifest_digest"]))
             if validate("native_training_manifest", manifest) or manifest.get("complete") is not True:
@@ -3791,12 +3791,14 @@ class NativeTransformer:
         if self.declared_peak_bytes <= self.available_bytes:
             return
         # Q47: W is the weights one graph node holds at once; every other weight is cache C and is evicted
-        # coldest first. An experts node holds only its routed top_k, each expert being three matrices.
+        # coldest first. An experts node holds its routed top_k for every position it processes in one pass,
+        # each expert being three matrices; a prompt can be as long as the admitted horizon.
         size = lambda name: 4 * math.prod(self.maps[name]["shape"])
         working = 0
         for node in graph["nodes"]:
             sizes = sorted((size(name) for name in node["weights"]), reverse=True)
-            held = 3 * node["parameters"]["top_k"] if node["operator"] == "experts" else len(sizes)
+            held = (min(len(sizes), 3 * node["parameters"]["top_k"] * self.horizon)
+                    if node["operator"] == "experts" else len(sizes))
             # the newest weight is charged twice: its verified drive bytes and its array coexist while it loads
             working = max(working, sum(sizes[:held]) + (sizes[0] if sizes else 0))
         self.declared_peak_bytes = 2 * working + fixed_bytes
@@ -3804,28 +3806,107 @@ class NativeTransformer:
             raise _error("MEMORY_BUDGET_EXCEEDED", self.root_digest, "Q7/Q47: native active representation", "native working weights, context, semantics and activation bound do not fit")
         self.weight_cache_bytes = working
         self._weight_uses, self._node_index = {}, 0
+        self._passes, self._weight_passes, self._weight_seen = 0, {}, {}
         for index, node in enumerate(graph["nodes"]):
             for name in node["weights"]:
                 self._weight_uses.setdefault(name, []).append(index)
 
-    def _weight(self, name: str, *, exact_source: bool = False):
+    def _plan_preload(self) -> None:
+        # Q47: the weights a fresh cache will hold: all of them when the model fits, otherwise the graph-order
+        # prefix the cache admits. Routed experts, adapted weights and compiled operands load on demand.
+        self._page_users, paged = {}, self.weight_cache_bytes is not None
+        if self.compiled or self.training:
+            return
+        limit = self.available_bytes - self.declared_peak_bytes + self.weight_cache_bytes if paged else None
+        held = 0
+        for name in dict.fromkeys(name for node in self.graph["nodes"] for name in node["weights"]
+                                  if not (paged and node["operator"] == "experts")):
+            row = self.maps[name]
+            held += sum(span["length"] for span in row["spans"])
+            if paged and held > limit:
+                break
+            if row["dtype"] in ("F32", "BF16"):
+                for span in row["spans"]:
+                    self._page_users.setdefault(span["page_digest"], []).append(
+                        (name, len(row["spans"]), span["tensor_offset"], span["offset"], span["length"]))
+
+    def accept_page(self, page_digest: str, payload: bytes) -> None:
+        """Q47/Q60: build weights from pages the store has just proved, so loading reads no byte a second time."""
+        if self._page_users is None:
+            self._plan_preload()
+        for name, spans, tensor_offset, offset, length in self._page_users.get(page_digest, ()):
+            if name in self._weights:
+                continue
+            buffer, filled = self._partial.setdefault(
+                name, (bytearray((2 if self.maps[name]["dtype"] == "BF16" else 4) * math.prod(self.maps[name]["shape"])), set()))
+            buffer[tensor_offset:tensor_offset + length] = payload[offset:offset + length]
+            filled.add(tensor_offset)
+            if len(filled) == spans:
+                del self._partial[name]
+                self._weight(name, payload=buffer)
+
+    def inherit(self, other) -> None:
+        """Q47/Q60: take over weights a finished runtime of this process already proved from the same pages."""
+        if (other is None or other is self or self.compiled or self.training or other.compiled or other.training
+                or (self.weight_cache_bytes is None) != (other.weight_cache_bytes is None)):
+            return
+        for name, value in other._weights.items():
+            if self.maps.get(name) == other.maps[name]:
+                self._weights.setdefault(name, value)
+        other._weights = {}
+        if self.weight_cache_bytes is not None:
+            self._evict()
+
+    def _evict(self) -> None:
+        # Whatever the later checks leave of the admission is cache; a dropped weight is read and verified again.
+        # The graph runs its nodes in one fixed order every step, so the coldest weight is the one whose
+        # expected next use is furthest ahead: its distance in that cycle, plus one whole cycle for every
+        # pass it has been skipping. A weight used on every pass is judged by distance alone; a routed
+        # expert is judged by how often routing has chosen it.
+        limit = self.available_bytes - self.declared_peak_bytes + self.weight_cache_bytes
+        held = sum(item.nbytes for item in self._weights.values())
+        count = len(self.graph["nodes"])
+        ahead = lambda item: min((use - self._node_index) % count for use in self._weight_uses[item])
+        expected = lambda item: ahead(item) + count * max(0.0, self._passes / (self._weight_passes.get(item, 0) + 1) - 1)
+        for cold in sorted(self._weights, key=expected, reverse=True):
+            if held <= limit or not ahead(cold):
+                break
+            held -= self._weights.pop(cold).nbytes
+        self.mx.clear_cache()
+
+    def preload(self) -> None:
+        """Q47: read whatever the cache still lacks in drive order, each page once, before the graph asks for it."""
+        if self._page_users is None:
+            self._plan_preload()
+        wanted = {digest for digest, users in self._page_users.items() if any(user[0] not in self._weights for user in users)}
+        for location in sorted((item for item in page_locations(self.cartridge, self.root_digest) if item.page_digest in wanted),
+                               key=lambda item: (item.segment_id, item.offset)):
+            self.accept_page(location.page_digest, _read_page(self.cartridge, location, self.root_digest))
+        self._partial.clear()
+
+    def _weight(self, name: str, *, exact_source: bool = False, payload=None):
         row = self.maps[name]
         if row["dtype"] not in ("F32", "BF16"):
             raise _error("UNSUPPORTED_OPERATOR", name, "Q30: native weight representation", "native float32 dispatch cannot consume this source dtype")
         prepared = self.compiled and not exact_source
         # Q47 admission already charges every native weight to memory, so one verified read serves the whole operation.
+        if not prepared and self.weight_cache_bytes is not None and self._weight_seen.get(name) != self._passes:
+            self._weight_seen[name] = self._passes
+            self._weight_passes[name] = self._weight_passes.get(name, 0) + 1
         if not prepared and name in self._weights:
-            return self._weights[name]
+            # A cached weight stays at its source width; widening bfloat16 to float32 is exact and transient.
+            return self._weights[name].astype(self.mx.float32)
         if prepared:
             pages = getattr(self, "compiled_exact_payloads", {})
             if any(span["page_digest"] not in pages for span in row["spans"]):
                 raise _error("PAGE_CORRUPT", name, "Q20: complete graph readiness", "exact graph operand was not acquired by the compiled plan")
             payload = b"".join(pages[span["page_digest"]][span["offset"]:span["offset"]+span["length"]] for span in row["spans"])
-        else:
+        elif payload is None:
             payload = read_tensor(self.cartridge, self.root_digest, name)
         # bfloat16 widens exactly to float32; the dispatch computes in float32 either way.
-        value = (self.mx.array(memoryview(payload).cast("f")) if row["dtype"] == "F32"
-                 else self.mx.array(memoryview(payload).cast("H")).view(self.mx.bfloat16).astype(self.mx.float32)).reshape(row["shape"])
+        source = (self.mx.array(memoryview(payload).cast("f")) if row["dtype"] == "F32"
+                  else self.mx.array(memoryview(payload).cast("H")).view(self.mx.bfloat16)).reshape(row["shape"])
+        value = source.astype(self.mx.float32)
         for manifest in self.training:
             matches = [item for item in manifest["adapters"] if item["tensor_id"] == name]
             if matches:
@@ -3839,20 +3920,14 @@ class NativeTransformer:
                 a, b = self.mx.array(factors["a"], dtype=self.mx.float32), self.mx.array(factors["b"], dtype=self.mx.float32)
                 value = value + factors["scale"] * self.mx.matmul(b, a)
         if not prepared:
-            self._weights[name] = value
-            if self.weight_cache_bytes is not None:
-                # Whatever the later checks leave of the admission is cache; a dropped weight is read and verified again.
-                # The graph runs its nodes in one fixed order every step, so the coldest weight is the one whose
-                # next use is furthest ahead in that cycle.
-                limit = self.available_bytes - self.declared_peak_bytes + self.weight_cache_bytes
-                held = sum(4 * item.size for item in self._weights.values())
-                count = len(self.graph["nodes"])
-                ahead = lambda item: min((use - self._node_index) % count for use in self._weight_uses[item])
-                for cold in sorted(self._weights, key=ahead, reverse=True):
-                    if held <= limit or not ahead(cold):
-                        break
-                    held -= 4 * self._weights.pop(cold).size
-                self.mx.clear_cache()
+            # Q47: when the float32 model does not fit, the cache holds each weight at its source width, so the same
+            # admitted bytes keep twice the bfloat16 weights off the drive. An adapted weight has no source-width form.
+            paged = self.weight_cache_bytes is not None
+            self._weights[name] = source if paged and not any(
+                item["tensor_id"] == name for manifest in self.training for item in manifest["adapters"]) else value
+            self.mx.eval(self._weights[name])
+            if paged:
+                self._evict()
         return value
 
     def effective_tensor(self, tensor_id: str) -> bytes:
@@ -3898,6 +3973,8 @@ class NativeTransformer:
             return mx.add(result, weight(names[1])) if len(names) == 2 else result
 
         values = {"tokens": tokens, "pixels": pixels}
+        if self.weight_cache_bytes is not None:
+            self._passes += 1
         pending_kv = dict(kv)
         routes, usage, activations = [], [], {}
         for self._node_index, node in enumerate(self.graph["nodes"]):

@@ -370,5 +370,174 @@ change that requirement or convert completed machine work into live proof.
   allocation. 14 tests pass (`test_l02_native`, `test_l03_execution`, `test_s13_pager`,
   `test_s17_broker`, `test_s19_compiler`, `test_s21_trainer`, `test_s22_trainer`). Records:
   /Volumes/LaCie/drewwiberg-lacie/codex-runtime/cassette-paging-20261111
+- 2026-11-11 Drew's direction, superseding "no speed work for now" from earlier the same day: improve
+  performance from pure physics and mathematics, apply it to the code, on the hardware as it is (the
+  spinning LaCie, the Air, direct downloads). "No SSD" and "no half models" stand: every change is exact.
+  Laws, measurements and open decisions: `support_docs/conversational-speed-first-principles.md`, Entry 4.
+- 2026-11-11 exact speed changes (failing row: Q68 floors; bears on Q47, Q57, Q60, Q63). (1) When the
+  float32 model does not fit, the weight cache holds bfloat16 weights at source width and widens at
+  use. (2) `load_root` proves
+  a (root digest, index digest) pair once per process; both files are still read and hashed on every
+  call. (3) The dependency rehash reads each segment once, in 32 MiB requests, taking the segment digest
+  and every page proof from the same bytes (`store._segment_pass`). (4) `recover_generation` can hand
+  each proved page to a consumer; `generate_native` pins, builds the runtime, then recovers with the
+  runtime as consumer, so the model's bytes leave the drive once; `ask` no longer rehashes separately
+  first. (5) The tokenizer is read once per operation instead of twice per token. (6) Eviction is by
+  expected next use, which is unchanged for dense weights and keeps popular routed experts. (7) A
+  broker's next runtime inherits the weights its last runtime proved. (8) Admission repair found by
+  reading: an experts node is charged its routed top_k for every position of the admitted horizon, not
+  for one position. Commit protocol, durable-write order, certificates and error paths are unchanged.
+  Measured, Qwen3-4B, same question, 64 tokens: 5,958 s and 93 s a token this morning; 360 s for the whole process now (247 s to the first token, one 8.2 GB pass at 34 MB/s; 0.72 s a token; 67 s closing commit, 53 flushes). Output text identical to the
+  morning run. With the cache cut to 4.83 GB the same model re-reads 3.23 GB a token, the S - C floor
+  (142 s from the drive). Held whole as float32 (12 tokens) it settles at 0.30 s a token but loads in
+  468 s and closes in 142 s under memory pressure, so the source-width cache was faster end to end. SmolLM-135M at an allowance equal to its bfloat16 size: 134.5 MB and 5.0 s per token
+  before, no drive reads and 0.12 s after, logits bit-identical. 164 tests pass (`test_s05`-`test_s08`,
+  `test_s12`-`test_s19`, `test_s21`-`test_s25`, `test_l02_native`, `test_l03_execution`,
+  `test_l05_entry`); of the other 168, 163 pass and the five that fail (`test_s01` x2, `test_s26_machine_gate`,
+  `test_s27` x2) fail on the campaign-tooling and stale-J items alone; `test_l02_native` now includes a bfloat16 model and asserts the above. The ledger's
+  remaining violations are the stale J report and the campaign-tooling items that predate this work.
+  Not changed, each a ledger contract and a decision for Drew (same document, section 7): the cartridge
+  image caps reads at 20-25 MB/s against 73-89 MB/s on the LaCie itself; a commit costs two flushes per
+  dependency file and every request adds a file; downloads flush every 4 MiB (Q51): a 271 MB download-and-prepare took 213 s, 180 s of it in 199
+  flushes, and read the model back three times (four before this work); the live memory
+  profile reports zero for other programs. Another session traced the same model in parallel
+  (`codex-runtime/cassette-trace-20261111`). Scripts and raw output:
+  /Volumes/LaCie/drewwiberg-lacie/codex-runtime/cassette-perf-20261111
 
 Restoration evidence and the replaced documents: /Volumes/LaCie/drewwiberg-lacie/codex-runtime/cassette-first-principles-20261102T020519Z
+- 2026-11-14 L01 drive profile measured and verified (bounded Q42 interpretation). Q42 sweep on
+  `/Volumes/CassetteCartridge` (26 GiB file, six sizes x three patterns x QD 1/2/4/8, cold/warm reads
+  and durable writes): 216/216 cells, zero errors; Q19 page-pattern cell and mixed-training cell
+  present; sustained interval 3909.6 s (>= 60 min) in 13 intervals; signed profile digest
+  sha256:9c05858e35543979 recomputed independently twice. Measured: cold 4 MiB random reads
+  p05 20 / p50 40 MiB/s, p99 0.345 s; Q19-pattern p05 32 / p50 60 MiB/s; sustained read floor
+  p05 24 / p50 48 MiB/s; durable writes 4-12 MB/s per interval, flush p50 ~0.6 s, p99 up to
+  7.38 s, write p05 0 B/s in most intervals (flush-bound seconds). Record and receipts:
+  /Volumes/LaCie/drewwiberg-lacie/codex-runtime/cassette-l01-fable-20261114 (verify-record.md,
+  l01-profile.json). Q43 identity chain collected: physical Rugged USB-C (serial 0000NT15FHS7,
+  5 Gb/s USB, SMART Verified) -> image file -> virtual disk8/disk9 -> volume; bridge firmware
+  and cable capability UNKNOWN and recorded as such.
+- 2026-11-14 L01 requirement map (not a stage pass): (1) content-addressed measured profile for
+  this assembled path: MET. (2) grid/pattern/state/QD coverage: MET. (3) durations: sustained
+  MET; per-phase "2x declared device cache or 30 min" MET-UNDER-RECORDED-INTERPRETATION (no
+  declared cache over this bridge; each 20 s cell streams at least ~1 GB, far past any plausible
+  bridge cache; the 216x30-min reading was not executed and the contract text does not decide it
+  explicitly). (4) Q19-trace pattern: SYNTHETIC PROXY (generated uniform-random 4 MiB reads), not
+  a captured native/compiled page trace; a captured-trace replay is a targeted follow-up.
+  (5) recorded telemetry: MET with per-contract UNKNOWN labels (device write counters unavailable
+  over the bridge; competing I/O observed, not excluded). (6) Q43 identity inputs: MET today with
+  UNKNOWNs per rule. (7) Q44 durable ordering + remount: MET for this path by the Nov 10 evidence
+  (verified commit chain plus volume-level remount); full/fragmented/encrypted live variants NOT
+  RUN. (8) writable endurance: UNPROVEN (SMART health=Verified; endurance profile digest remains
+  required_at_run; training-mode eligibility on this class stays unproven, does not block
+  read/acquire/execution modes). (9) bound-plan pass (p05/p99 satisfy the bound plan for the full
+  sustained interval): NOT YET DECIDABLE — no bound plan with required_Bs/plan_limit is pinned
+  yet; predicates bind when L03/L04 rows' plans exist; measured values are recorded for that
+  application. (10) campaign-control precondition: UNMET, narrowed on 2026-11-14 — the s26 projection and the
+  Q78 removal-map entry for campaign.py are repaired (129 previously failing tests pass; full suite
+  now 335 passed, 6 failed). The remaining six failures share one root cause: the campaign tests and
+  test_l05_complete require the phase_live_queue YAML authority that the restoration withdrew. The
+  resolution is regenerating that projection from the restored authorities' amended matrix (or an
+  explicit owner directive on the campaign contract's source); the stale J report regenerates by
+  --prove-j only after that gap closes. L01 stays open.
+- 2026-11-14 L01 map reviewed independently (Claude Fable 5.2, receipts in
+  codex-runtime/cassette-l01-fable-20261114/runs/map-review). Adopted label corrections:
+  (2) grid/pattern/state/QD coverage is PARTIAL — Q19-trace and mixed-training are single 60 s
+  cells and the alignment axis {4KiB,page} is only 4KiB-aligned (page alignment is unmeasured).
+  (3) sustained interval: MET for the measured pattern pair (4 MiB uniform-random reads plus
+  4 MiB sequential durable writes), scoped to this one run; the per-phase "2x declared device
+  cache or 30 min" branch: NOT MET as written (not executed) and UNKNOWN under Q43's rule that
+  unavailable telemetry is never an assumed pass (no declared cache over this bridge).
+  (4) Q19-trace pattern: UNMET (synthetic proxy recorded, not a captured page trace).
+  (6) Q43 identity: RECORDED WITH UNKNOWNS, with media_type added to the UNKNOWN list
+  (diskutil reports Media Type: Generic; Solid State: info not available).
+  (7) Q44 durable ordering + remount: PARTIAL — volume-level remount only; disconnect_identity
+  and the durable_flush bound predicates remain open; full/fragmented/encrypted variants NOT RUN.
+  (8) strengthened: unproven writable endurance blocks L01 closure, not only training tiers
+  (runbook requires writable paths to pass durability AND endurance predicates; matrix marks
+  s1_lacie_usb writable_training: true).
+  (9) strengthened: write p05 = 0 B/s in 11 of 13 sustained intervals would fail any positive
+  write bound of a future bound plan; preserve the tail stall measurements.
+  Also mapped: Q41 thermal_floor — thermal events recorded (pmset snapshots, no throttling
+  events), floor predicate requires a bound that no plan pins yet; Q41 disconnect_identity —
+  reconnect-same-identity proven at volume level Nov 10, wrong-identity NOT RUN live.
+  Rejected review overreach: (5) stands — throughput p05/p50/p95, latency p50/p95/p99/max, IOPS,
+  host write bytes, flush latencies and thermal snapshots ARE recorded per profile JSON; only
+  device-side write counters and interference exclusion are UNKNOWN. (10)'s root cause stands —
+  the failing tests' exact error names the missing phase_live_queue authority.
+  Overall: L01 is NOT PASSED. Unmet: (4), (8), (10); undecidable: (9); partial: (2), (3), (5),
+  (6), (7); met: (1). Next permissible original-scope work that follows from this map:
+  (a) regenerate the campaign queue projection from the restored authorities (unblocks the six
+  bookkeeping failures and the stale J report); (b) a captured native page-trace replay for the
+  Q19-trace pattern; (c) page-alignment cells; (d) an endurance predicate definition and profile
+  for the writable class; (e) apply-the-bound-plan once L03/L04 plans pin required_Bs/plan_limit.
+- 2026-11-14 campaign projection carried to its justified limit (no October content revived).
+  File-level conflict map: codex-runtime/cassette-l01-fable-20261114/evidence/campaign-projection-conflict-map-20261114.md.
+  The runbook's campaign controls need only campaign.py's manifest machinery, which works without
+  the queue; the queue-dependent functions implement October graph expansion no restored authority
+  names, and the three failing consumers hard-code October state (retirement/capture lineage, the
+  withdrawn qwen3_30b instance). Unresolved smallest decision: retire-or-hold the three
+  October-queue-bound tests under the current AGENTS.md sentence that later test inventories carry
+  no authority, versus a new owner-accepted L01-L05 queue projection. Nothing about the contract,
+  tooling or those tests was changed; the suite stands at 335 passed / 6 failed as recorded
+  historical evidence. Doc sweep found no stale withdrawn identifiers in authority files.
+- 2026-11-14 Q42 captured-trace instrumentation (bounded source-only item). store.py gains
+  `_page_trace_span`: when CASSETTE_PAGE_TRACE names a JSONL path, read_tensor records each
+  delivered span's physical page read (segment id, segment offset, length) and tensor byte
+  interval in delivery order (file-scoped seq); unset environment changes nothing; a trace write
+  failure terminates with the typed INVALID_REQUEST error (no silent drop). New
+  tests/test_page_trace.py (2 tests, cite Q42 build instruction / Q20) builds the s05 three-tensor
+  cartridge and proves: unset env creates no file and changes nothing; the traced read returns
+  bytes identical to the untraced read; the page-crossing tensor records >=2 ordered events whose
+  tensor intervals are contiguous and cover [0,len); each event's page_read equals the real page
+  location; bounded interval reads record exactly the delivered interval; failure is typed.
+  Focused checks passed: the 2 new tests plus test_s05_store, test_s06_transactions,
+  test_s07_integrity_capacity, test_s08_lifecycle, test_s12_pager, test_s13_pager,
+  test_l02_native, test_l03_execution — 16 passed. This establishes the instrumentation only;
+  no real inference trace was captured, no replay or drive measurement ran, and the 335/6 suite
+  state from earlier today stands separately as historical evidence. The real-capture gate that
+  remains: run one published model generation on the cartridge with CASSETTE_PAGE_TRACE set,
+  then replay the recorded page sequence as the Q42 Q19-trace pattern.
+- 2026-11-14 trace-instrumentation correction (found by Cath's review). _page_trace_span no longer
+  rescans the trace file for every event; a size/identity memo gives O(1) bookkeeping per event and
+  rescans only on first sight, replacement (device/inode change), or truncation. File-scoped
+  contiguous numbering across multiple reads and the truncate-reset fixture are unchanged; reads,
+  offsets, the inert disabled path and typed write failures are unchanged. New regression
+  test_q42_page_trace_append_does_not_rescan_growing_log proves it behaviorally: foreign appended
+  lines do not move the sequence (a rescan would have yielded 5, not 2). Focused result: 17 passed
+  (test_page_trace 3, plus the coupled s05-s08, s12/s13, l02_native, l03_execution set). Ledger:
+  the same 5 known violations, none new.
+- 2026-11-15 REC-407 bounded product capture (key trace-cap-20261115-03, evidence in
+  codex-runtime/cassette-rec407-opus-20261115/evidence/). One run: generation SUCCEEDED, 6 tokens,
+  40.75 s, text "The capital of France is Paris"; trace 4536 bytes, 11 events on 3 of 68 indexed
+  pages; verifier rejected all 11 ("wrong root digest"), verified=false. Two findings. (1) Every
+  event was an asset read through read_tensor (tokenizer/config): model weights leave the drive
+  through recover_generation(page_sink=runtime.accept_page) -> _segment_pass and through
+  NativeTransformer.preload -> _read_page, neither of which was instrumented. (2) Events named
+  blake3:6b1d3d2e..., not the supplied blake3:df33446c...: broker generate (broker.py:3281-3287)
+  pins the highest published generation whose root identity equals the requested model identity,
+  and committed steps publish new roots (broker.py:3326), so one capture can span roots. Identity
+  checks are unchanged; the trace must attribute a root per event instead.
+- 2026-11-15 Q42 captured-trace instrumentation moved to the physical read primitives (row: Q42
+  build_instruction "uses captured native/compiled page traces"; the 2026-11-15 capture shows the
+  previous hook could not see weight reads). store.py: _page_trace (renamed from _page_trace_span,
+  same memo, opt-in env, typed INVALID_REQUEST failure) is now called only by _read_page and
+  _segment_pass, so each physical read is one event however many tensors consume it. Kinds:
+  "page_read" = one verified page read (root_digest, page_digest, page_read{segment_id,
+  segment_offset, length}; tensor/tensor_bytes only when read_tensor names the delivery);
+  "segment_read" = one sequential recovery drive request (root_digest, page_read for the request's
+  segment offset/length, pages = digests this request's bytes completed and proved; a page failing
+  there is traced by its per-page reread). read_tensor, read_training_page, the dependency-verify
+  fallback and pager preload (pager.py one call site) pass their root; other store readbacks record
+  root_digest null. A segment already proved in-process is not reread and records nothing. Unset
+  env: no file, delivered pages and order unchanged. New fixture
+  test_q42_page_trace_records_recovery_and_preload_weight_reads_once (reuses the L02 dense native
+  case) proves segment requests contiguous to file size, every indexed page listed exactly once,
+  warm recovery and post-recovery preload record nothing, fresh preload records one page_read per
+  weight page at its index location in drive order, and preloaded weights equal recovered weights.
+  Existing trace tests unchanged. Focused check (test_page_trace, test_l02_native,
+  test_l03_execution): exit 0; per-test count not read (output file outside the checkout).
+  Limitations: no live capture or replay run; the external verify-trace.py must accept the two kinds
+  and per-event roots; store write-readbacks (e.g. runtime-state commit) appear as page_read with null
+  root; pager _acquire_pages (compiled acquisition) records null root; drive cache effects are not
+  separated. L01 item (4) remains UNMET; REC-407 stays open.

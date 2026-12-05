@@ -2856,7 +2856,50 @@ def _read_index(cartridge: Path, root_digest: str) -> dict[str, PageLocation]:
     return _decode_index(payload, root_digest)
 
 
-def _read_page(cartridge: Path, location: PageLocation) -> bytes:
+# Trace sequence memo: path string -> (last seq, size, st_dev, st_ino). The target is an
+# operator-owned append file with one writer; numbering rescans the file only on first sight
+# or after truncation/replacement, never once per event on a growing log.
+_PAGE_TRACE_STATE: dict[str, tuple[int, int, int, int]] = {}
+
+
+def _page_trace(object_id: str, event: dict) -> None:
+    """Q42 build instruction: append one opt-in physical read event to the captured page trace.
+
+    Inert unless the operator sets CASSETTE_PAGE_TRACE to an append-target JSONL path. Events are
+    written only by the two physical read primitives, _read_page ("page_read": one verified page)
+    and _segment_pass ("segment_read": one sequential drive request), so a read is recorded once
+    however many tensors consume it. Every event names the root whose verification or execution
+    issued the read: one operation can read under several roots (the broker serves the currently
+    published generation of a model identity, and committed steps publish new roots), so the trace
+    cannot inherit one root for the whole capture. The sequence number comes from _PAGE_TRACE_STATE
+    and rescans the file only when the path is new, was replaced (device/inode changed), or shrank
+    (truncation). A trace write failure terminates with the typed INVALID_REQUEST error; the read
+    path never substitutes or swallows it (Q20).
+    """
+
+    path = os.environ.get("CASSETTE_PAGE_TRACE")
+    if not path:
+        return
+    target = Path(path)
+    try:
+        stat = target.stat() if target.is_file() else None
+        state = _PAGE_TRACE_STATE.get(str(target))
+        if (stat is not None and state is not None
+                and state[2:] == (stat.st_dev, stat.st_ino) and stat.st_size >= state[1]):
+            seq = state[0] + 1
+        else:
+            seq = sum(1 for _line in target.open("r", encoding="utf-8")) if target.is_file() else 0
+        with target.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"seq": seq, **event}, sort_keys=True) + "\n")
+        written = target.stat()
+        _PAGE_TRACE_STATE[str(target)] = (seq, written.st_size, written.st_dev, written.st_ino)
+    except OSError as error:
+        _q57_reject(object_id, f"page trace write failed: {error}", "INVALID_REQUEST")
+
+
+def _read_page(cartridge: Path, location: PageLocation, root_digest: str | None = None,
+               delivery: tuple[str, int, int] | None = None) -> bytes:
+    """Read and verify one page; root_digest and delivery (tensor, start, end) only label the trace."""
     path = cartridge / "segments" / _content_hex(location.segment_id, location.segment_id)
     try:
         with path.open("rb") as handle:
@@ -2866,6 +2909,14 @@ def _read_page(cartridge: Path, location: PageLocation) -> bytes:
         _q57_reject(location.page_digest, f"segment read failed: {error}", "PAGE_CORRUPT")
     if len(payload) != location.length or digest_bytes(payload) != location.page_digest:
         _q57_reject(location.page_digest, "resolved page bytes do not match their identity", "PAGE_CORRUPT")
+    if os.environ.get("CASSETTE_PAGE_TRACE"):
+        # A bulk or recovery read serves whole pages to many tensors; only read_tensor names one delivery.
+        event = {"kind": "page_read", "root_digest": root_digest, "page_digest": location.page_digest,
+                 "page_read": {"segment_id": location.segment_id, "segment_offset": location.offset,
+                               "length": location.length}}
+        if delivery is not None:
+            event.update(tensor=delivery[0], tensor_bytes={"start": delivery[1], "end": delivery[2]})
+        _page_trace(root_digest or location.page_digest, event)
     return payload
 
 
@@ -3007,6 +3058,9 @@ def _verify_root(root: object, root_digest: str, locations: dict[str, PageLocati
         _q57_reject(root_digest, "root integrity aggregate does not cover its pages and manifests")
 
 
+_PROVED_ROOTS: set[tuple[str, str]] = set()
+
+
 def load_root(cartridge: str | Path, root_digest: str) -> dict:
     """Load one immutable root only when its bytes, Q1 evidence, index, and aggregate agree."""
 
@@ -3017,9 +3071,20 @@ def load_root(cartridge: str | Path, root_digest: str) -> dict:
         root = json.loads(payload, object_pairs_hook=_unique_object)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
         _q57_reject(root_digest, f"root manifest is unavailable or malformed: {error}")
-    if digest_bytes(payload) != root_digest or canonical_bytes(root) != payload:
+    if digest_bytes(payload) != root_digest:
         _q57_reject(root_digest, "root manifest is not the requested canonical object")
-    _verify_root(root, root_digest, _read_index(cartridge, root_digest))
+    try:
+        index = _index_path(cartridge, root_digest).read_bytes()
+    except OSError as error:
+        _q57_reject(root_digest, f"physical page index is unavailable: {error}")
+    # Q60: both files are read and hashed on every call. Canonical form and structure are functions of those
+    # bytes alone, so a digest pair proved once in this process is not proved again for every tensor read.
+    proof = (root_digest, digest_bytes(index))
+    if proof not in _PROVED_ROOTS:
+        if canonical_bytes(root) != payload:
+            _q57_reject(root_digest, "root manifest is not the requested canonical object")
+        _verify_root(root, root_digest, _decode_index(index, root_digest))
+        _PROVED_ROOTS.add(proof)
     return root
 
 
@@ -4126,7 +4191,7 @@ def read_training_page(
             "training page is absent from the verified root",
             "PAGE_CORRUPT",
         )
-    return _read_page(cartridge, locations[page_digest])
+    return _read_page(cartridge, locations[page_digest], root_digest)
 
 
 def page_index_byte_count(cartridge: str | Path, root_digest: str) -> int:
@@ -4199,7 +4264,7 @@ def read_tensor(cartridge: str | Path, root_digest: str, semantic_tensor_id: str
             continue
         if start != offset+len(output) or span["page_digest"] not in locations:
             _q57_reject(root_digest, "tensor interval has a discontinuous or absent span")
-        page = _read_page(cartridge, locations[span["page_digest"]])
+        page = _read_page(cartridge, locations[span["page_digest"]], root_digest, (semantic_tensor_id, start, end))
         source = span["offset"] + start-span["tensor_offset"]
         if source+end-start > len(page):
             _q57_reject(root_digest, "tensor interval exceeds its verified content page")
@@ -8273,12 +8338,55 @@ def _dependency_state(path: Path) -> tuple | None:
     return (item.st_dev, item.st_ino, item.st_size, item.st_mtime_ns, item.st_ctime_ns)
 
 
-def _verify_dependency_paths(cartridge: Path, root_digest: str) -> tuple[dict, tuple[Path, ...]]:
+def _segment_pass(path: Path, pending: list[PageLocation], proved: set, page_sink, root_digest: str) -> str:
+    """Q60: hash one segment and prove its pages from the same bytes, so each byte leaves the drive once.
+
+    Q42: when tracing, each drive request is one "segment_read" event, written after its pages are
+    proved; "pages" lists only the pages this request's bytes completed and proved, so a page is
+    attributed to exactly one request and a page that fails here is traced by its per-page reread.
+    """
+    digest, window, start, cursor, request = blake3(), bytearray(), 0, 0, 0
+    traced = bool(os.environ.get("CASSETTE_PAGE_TRACE"))
+    with path.open("rb") as handle:
+        # One request spans many pages: a spinning drive pays a fixed delay per request, whatever its length.
+        while payload := handle.read(8 * PAGE_BYTES):
+            digest.update(payload)
+            window += payload
+            completed = []
+            while cursor < len(pending) and pending[cursor].offset + pending[cursor].length <= start + len(window):
+                location, cursor = pending[cursor], cursor + 1
+                if location.offset < start:
+                    continue
+                page = bytes(window[location.offset - start:location.offset - start + location.length])
+                # A page that disagrees here is left to the per-page read below, which names the defect.
+                if digest_bytes(page) == location.page_digest:
+                    proved.add((location.page_digest, location.offset, location.length))
+                    if traced:
+                        completed.append(location.page_digest)
+                    if page_sink is not None:
+                        page_sink(location.page_digest, page)
+            if traced:
+                _page_trace(root_digest, {"kind": "segment_read", "root_digest": root_digest, "pages": completed,
+                                          "page_read": {"segment_id": f"blake3:{path.name}",
+                                                        "segment_offset": request, "length": len(payload)}})
+            request += len(payload)
+            keep = pending[cursor].offset if cursor < len(pending) else start + len(window)
+            drop = max(0, min(keep - start, len(window)))
+            del window[:drop]
+            start += drop
+    return f"blake3:{digest.hexdigest()}"
+
+
+def _verify_dependency_paths(cartridge: Path, root_digest: str, page_sink=None) -> tuple[dict, tuple[Path, ...]]:
     # Q60: a segment's bytes and each page location are hashed at least once in this process and again whenever
     # the segment file's on-disk state differs. One commit otherwise re-hashed the whole model at every step.
+    # page_sink receives each page as it is proved, so a consumer need not read the same bytes again.
     root = load_root(cartridge, root_digest)
     locations = _read_index(cartridge, root_digest)
-    segment_ids = sorted({location.segment_id for location in locations.values()})
+    by_segment: dict[str, list[PageLocation]] = {}
+    for location in locations.values():
+        by_segment.setdefault(location.segment_id, []).append(location)
+    segment_ids = sorted(by_segment)
     segment_paths = tuple(
         cartridge / "segments" / _content_hex(segment_id, segment_id)
         for segment_id in segment_ids
@@ -8290,21 +8398,25 @@ def _verify_dependency_paths(cartridge: Path, root_digest: str) -> tuple[dict, t
         if known is not None and before is not None and known[0] == before:
             verified[segment_id] = known[1]
             continue
+        proved: set = set()
         try:
-            observed = _file_digest(path)
+            observed = _segment_pass(path, sorted(by_segment[segment_id], key=lambda item: item.offset), proved, page_sink,
+                                     root_digest)
         except OSError as error:
             _q57_reject(segment_id, f"segment is unavailable: {error}", "PAGE_CORRUPT")
         if observed != segment_id:
             _q57_reject(segment_id, "segment bytes do not match their identity", "PAGE_CORRUPT")
         if before is not None and _dependency_state(path) == before:
-            _VERIFIED_SEGMENTS[str(path)] = (before, set())
-            verified[segment_id] = _VERIFIED_SEGMENTS[str(path)][1]
+            _VERIFIED_SEGMENTS[str(path)] = (before, proved)
+            verified[segment_id] = proved
     for location in sorted(locations.values(), key=lambda item: item.page_digest):
         pages = verified.get(location.segment_id)
         key = (location.page_digest, location.offset, location.length)
         if pages is not None and key in pages:
             continue
-        _read_page(cartridge, location)
+        payload = _read_page(cartridge, location, root_digest)
+        if page_sink is not None:
+            page_sink(location.page_digest, payload)
         if pages is not None:
             pages.add(key)
     return root, (*segment_paths, _index_path(cartridge, root_digest),
@@ -8357,13 +8469,14 @@ def _verify_generation_binding(cartridge: Path, record: dict, root: dict) -> Non
         _transaction_reject(object_id, "child identity does not match the Q73 preimage")
 
 
-def _valid_generations(cartridge: Path, verify_dependencies: bool, *, highest_only: bool = False) -> tuple[GenerationPin, ...]:
+def _valid_generations(cartridge: Path, verify_dependencies: bool, *, highest_only: bool = False,
+                       page_sink=None) -> tuple[GenerationPin, ...]:
     pins = []
     failures = []
     for path in _generation_files(cartridge):
         try:
             record = _load_generation(path)
-            root = (_verify_dependency_paths(cartridge, record["root_digest"])[0]
+            root = (_verify_dependency_paths(cartridge, record["root_digest"], page_sink)[0]
                     if verify_dependencies else load_root(cartridge, record["root_digest"]))
             _verify_generation_binding(cartridge, record, root)
             pins.append(GenerationPin(record["generation"], record["child_id"], record["root_digest"]))
@@ -8383,10 +8496,14 @@ def pin_generation(cartridge: str | Path) -> GenerationPin | None:
     return generations[0] if generations else None
 
 
-def recover_generation(cartridge: str | Path) -> GenerationPin | None:
-    """Rehash every dependency and select the highest valid generation after mount or process death."""
+def recover_generation(cartridge: str | Path, *, page_sink=None) -> GenerationPin | None:
+    """Rehash every dependency and select the highest valid generation after mount or process death.
 
-    generations = _valid_generations(Path(cartridge), True, highest_only=True)
+    page_sink(page_digest, payload) observes each page as it is proved; it may see pages of a generation
+    that is then rejected, so a consumer keeps them only when the returned pin names the root it expected.
+    """
+
+    generations = _valid_generations(Path(cartridge), True, highest_only=True, page_sink=page_sink)
     return generations[0] if generations else None
 
 

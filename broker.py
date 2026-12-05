@@ -33,6 +33,7 @@ from compiler import (
     prepare_native_compiled,
     prepare_native_effective_source,
     decode_native_tokens,
+    native_decoder,
     render_native_input,
     verify_native_bundle,
     plan_export,
@@ -86,6 +87,7 @@ from store import (
     load_root,
     model_identity,
     page_locations,
+    pin_generation,
     recover_generation,
     remove_revision as remove_store_revision,
     pause_capacity_claim,
@@ -659,6 +661,7 @@ class CanonicalBroker:
         self._queues: dict[str, deque[_QueuedRun]] = {}
         self._scheduler_lock = asyncio.Lock()
         self._model_execution_lock = asyncio.Lock()
+        self._native_resident = None
         self._client_order: list[str] = []
         self._deficits: dict[str, int] = {}
         self._queue_cursor = 0
@@ -693,6 +696,7 @@ class CanonicalBroker:
                 retryability="retryable",
             )
         self._owner_fd = None
+        self._native_resident = None  # resident weights last only as long as this broker serves
         try:
             fcntl.flock(descriptor, fcntl.LOCK_UN)
             os.close(descriptor)
@@ -2109,7 +2113,9 @@ class CanonicalBroker:
             _reject('INVALID_REQUEST', 'run', 'ask requires a recorded drive selection')
         arguments = dict(request['arguments'])
         cartridge, owner = await self._selected_cartridge(arguments.pop('drive_selection_id'), 'ask')
-        pin = await asyncio.to_thread(recover_generation, cartridge)
+        # Generation names its target from the pinned pointer; generate_native then rehashes every dependency
+        # once, handing the proved pages to the runtime, so the model is not read a second time to load it.
+        pin = await asyncio.to_thread(pin_generation, cartridge)
         if pin is None:
             _reject('OPERATION_NOT_FOUND', 'run', 'no prepared model is published on the selected drive')
         request = {**request, 'target': load_root(cartridge, pin.root_digest)['identity'], 'arguments': arguments}
@@ -3246,6 +3252,7 @@ class CanonicalBroker:
         request_digest = _json_digest(request, operation_id, "native request")
 
         stops: set[int] = set()
+        decoder: list = [None, None]
 
         def expose(tokens: list[int], root_digest: str) -> None:
             record = self._load(operation_id)
@@ -3253,33 +3260,55 @@ class CanonicalBroker:
                        if event["type"] == "output_delta" and "token_index" in event["payload"]]
             if emitted != tokens[:len(emitted)]:
                 _reject("ROOT_INVALID", operation_id, "broker token events differ from the committed context")
+            if len(emitted) == len(tokens):
+                return
+            # Q63/Q68: the tokenizer is read and verified once per root, not twice for every token.
+            if decoder[0] != root_digest:
+                decoder[:] = root_digest, native_decoder(cartridge, root_digest)
+            previous_text = decoder[1](tokens[:len(emitted)])
             for index in range(len(emitted), len(tokens)):
-                previous_text = decode_native_tokens(cartridge, root_digest, tokens[:index])
-                current_text = decode_native_tokens(cartridge, root_digest, tokens[:index + 1])
+                current_text = decoder[1](tokens[:index + 1])
                 if not current_text.startswith(previous_text):
                     _reject("CAPABILITY_MISMATCH", operation_id, "source tokenizer cannot emit a stable append-only text delta")
                 record = self._append(record, "output_delta", durable=False, payload={
                     "token_index": index, "token": tokens[index], "committed_root": root_digest,
                     "text": "" if tokens[index] in stops else current_text[len(previous_text):],
                 })
+                previous_text = current_text
 
         async def generate():
-            pin = recover_generation(cartridge)
-            if pin is None or load_root(cartridge, pin.root_digest)["identity"] != request.get("target"):
-                _reject("IDENTITY_MISMATCH", operation_id, "native target is not the currently published model identity")
-            graph = verify_native_bundle(cartridge, pin.root_digest)
-            rendered = render_native_input(cartridge, pin.root_digest, arguments["messages"], arguments["tools"])
             nonlocal maximum
-            if maximum is None:  # a client that names no length gets the rest of the context, at most 256 tokens
-                compiled = load_root(cartridge, pin.root_digest)["plans"][0].get("compiled")
-                maximum = min(256, (compiled["horizon"] if compiled else graph["context_limit"]) - len(rendered["token_ids"]))
-            if maximum <= 0 or maximum + len(rendered["token_ids"]) > graph["context_limit"]:
-                _reject("CAPABILITY_MISMATCH", operation_id, "prompt and requested generation exceed the source horizon")
+            requested, pin, proved = maximum, pin_generation(cartridge), None
+            while True:
+                if pin is None or load_root(cartridge, pin.root_digest)["identity"] != request.get("target"):
+                    if pin is not None and proved is None:  # only the full rehash may decide which generation is callable
+                        proved = pin = recover_generation(cartridge)
+                        continue
+                    _reject("IDENTITY_MISMATCH", operation_id, "native target is not the currently published model identity")
+                graph = verify_native_bundle(cartridge, pin.root_digest)
+                rendered = render_native_input(cartridge, pin.root_digest, arguments["messages"], arguments["tools"])
+                maximum = requested
+                if maximum is None:  # a client that names no length gets the rest of the context, at most 256 tokens
+                    compiled = load_root(cartridge, pin.root_digest)["plans"][0].get("compiled")
+                    maximum = min(256, (compiled["horizon"] if compiled else graph["context_limit"]) - len(rendered["token_ids"]))
+                if maximum <= 0 or maximum + len(rendered["token_ids"]) > graph["context_limit"]:
+                    _reject("CAPABILITY_MISMATCH", operation_id, "prompt and requested generation exceed the source horizon")
+                # Q63/Q68: weights and context stay in memory for the operation; the context is committed durably when
+                # the operation completes, pauses or is cancelled. Tokens are replayed deterministically after a crash.
+                runtime = NativeTransformer(cartridge, pin.root_digest, profile, operation_id, request_digest,
+                                                  horizon=None if arguments.get("pixels") else maximum + len(rendered["token_ids"]))
+                # Q68: a serving process answers its next request from the weights its last request proved.
+                runtime.inherit(self._native_resident)
+                self._native_resident = runtime
+                # Q60/Q68: the recovery rehash of every dependency hands its proved pages to the runtime, so the
+                # model's bytes leave the drive once. A different surviving generation restarts on that generation.
+                if proved is None:
+                    proved = recover_generation(cartridge, page_sink=runtime.accept_page)
+                if proved == pin:
+                    runtime.preload()  # whatever the rehash did not hand over is read in drive order, each page once
+                    break
+                pin = proved
             stops.update(rendered["stop_tokens"])
-            # Q63/Q68: weights and context stay in memory for the operation; the context is committed durably when
-            # the operation completes, pauses or is cancelled. Tokens are replayed deterministically after a crash.
-            runtime = NativeTransformer(cartridge, pin.root_digest, profile, operation_id, request_digest,
-                                              horizon=None if arguments.get("pixels") else maximum + len(rendered["token_ids"]))
             pending = None
             try:
                 while True:
@@ -3300,6 +3329,8 @@ class CanonicalBroker:
                         pending = None
                         runtime = NativeTransformer(cartridge, pin.root_digest, profile, operation_id, request_digest,
                                               horizon=None if arguments.get("pixels") else maximum + len(rendered["token_ids"]))
+                        runtime.inherit(self._native_resident)
+                        self._native_resident = runtime
                         await self.hold_boundary(operation_id, "runtime-commit")
                     else:
                         runtime.adopt(pending)

@@ -17,10 +17,12 @@ from broker import AcquisitionContext, CanonicalBroker
 from compiler import _native_template, inspect_source_identity, plan_revision, render_native_input, verify_native_bundle
 from errors import CassetteError
 from fixture_server import source_fixture_server
+import pager as pager_module
 from pager import NativeTransformer
 from sources import SourceAdapter, transfer_state_bytes
+import store as store_module
 from store import (CapacityCoordinator, canonical_bytes, commit_runtime_state, digest_bytes,
-                   grant_transfer_extent, load_root, model_identity, recover_generation)
+                   grant_transfer_extent, load_root, model_identity, page_locations, recover_generation)
 
 PROFILE = {"physical_bytes": 16 * 2**30, "recommended_max_working_set_bytes": 12 * 2**30,
            "execution_bytes": 0, "other_observed_bytes": 0}
@@ -33,7 +35,7 @@ def _sha(payload):
     return 'sha256:' + hashlib.sha256(payload).hexdigest()
 
 
-def _model(*, hidden=8, layers=2, experts=0, image=False, vocabulary_size=len(WORDS)):
+def _model(*, hidden=8, layers=2, experts=0, image=False, vocabulary_size=len(WORDS), dtype='F32'):
     words = WORDS[:vocabulary_size]
     config = dict(architectures=['SourceDecoder'], hidden_size=hidden, vocab_size=len(words),
                   num_hidden_layers=layers, num_attention_heads=2, num_key_value_heads=1,
@@ -46,6 +48,9 @@ def _model(*, hidden=8, layers=2, experts=0, image=False, vocabulary_size=len(WO
         values = [1.0 + .02 * math.sin(seed + i) if len(shape) == 1
                   else .2 * math.sin(seed + i * .73) for i in range(math.prod(shape))]
         values = list(struct.unpack('<' + 'f' * len(values), struct.pack('<' + 'f' * len(values), *values)))
+        if dtype == 'BF16':  # keep the top sixteen bits so the scalar oracle sees exactly what the source stores
+            values = [struct.unpack('<f', struct.pack('<I', struct.unpack('<I', struct.pack('<f', value))[0] & 0xFFFF0000))[0]
+                      for value in values]
         weights[name] = (shape, values)
 
     add('model.embed_tokens.weight', [len(words), hidden])
@@ -82,13 +87,14 @@ def _model(*, hidden=8, layers=2, experts=0, image=False, vocabulary_size=len(WO
         for index, (tensor, (shape, values)) in enumerate(sorted(weights.items())):
             if index % 2 != shard:
                 continue
-            start = len(payload); payload.extend(struct.pack('<' + 'f' * len(values), *values))
-            header[tensor] = {'dtype': 'F32', 'shape': shape, 'data_offsets': [start, len(payload)]}
+            start = len(payload); packed = struct.pack('<' + 'f' * len(values), *values)
+            payload.extend(packed if dtype == 'F32' else b''.join(packed[i + 2:i + 4] for i in range(0, len(packed), 4)))
+            header[tensor] = {'dtype': dtype, 'shape': shape, 'data_offsets': [start, len(payload)]}
             assignment[tensor] = name
         encoded = canonical_bytes(header)
         payloads[name] = len(encoded).to_bytes(8, 'little') + encoded + payload
     assets['model.safetensors.index.json'] = {'weight_map': assignment,
-        'metadata': {'total_size': sum(len(values)*4 for _, values in weights.values())}}
+        'metadata': {'total_size': sum(len(values)*(4 if dtype == 'F32' else 2) for _, values in weights.values())}}
     payloads.update({name: canonical_bytes(value) for name, value in assets.items()})
     return config, weights, dict(sorted(payloads.items()))
 
@@ -250,7 +256,7 @@ def test_q1_q9_q10_q20_q30_q33_q47_q55_q58_q63_q66_l02_native_source_and_state(t
         with pytest.raises(CassetteError) as contained_error:
             list(_native_template(template).generate(messages=[{'content': 'x'*128}], tools=[]))
         assert contained_error.value.code == 'CONTAINMENT_REJECTED'
-    for label, geometry in [('dense', {}), ('wider', {'hidden': 12, 'layers': 3}),
+    for label, geometry in [('dense', {}), ('wider', {'hidden': 12, 'layers': 3, 'dtype': 'BF16'}),
                             ('sparse', {'experts': 4}), ('image', {'image': True})]:
         with _case(tmp_path, label, **geometry) as (cartridge, owner, root, config, weights, payloads, source, extents):
             print('L02 source acquired:', label, flush=True)
@@ -317,6 +323,42 @@ def test_q1_q9_q10_q20_q30_q33_q47_q55_q58_q63_q66_l02_native_source_and_state(t
             with pytest.raises(CassetteError) as memory:
                 NativeTransformer(cartridge, root, {**PROFILE, 'other_observed_bytes': 12*2**30}, session, request_digest)
             assert memory.value.code == 'MEMORY_BUDGET_EXCEEDED'
+            if label == 'wider':
+                # Q47: one byte short of the float32 model, the cache keeps bfloat16 at its source width, is filled
+                # by the recovery rehash with each page seen once, and reproduces the whole-model logits exactly.
+                whole = NativeTransformer(cartridge, root, PROFILE, 'paged-whole', request_digest)
+                reference = whole.step(tokens, seed=17)['logits']
+                short = {**PROFILE, 'other_observed_bytes': whole.available_bytes - whole.declared_peak_bytes + 1}
+                paged = NativeTransformer(cartridge, root, short, 'paged-source-width', request_digest)
+                assert whole.weight_cache_bytes is None and paged.weight_cache_bytes is not None
+                store_module._VERIFIED_SEGMENTS.clear()
+                proved = []
+                recovered = recover_generation(cartridge, page_sink=lambda digest, page: (proved.append(digest), paged.accept_page(digest, page)))
+                assert recovered.root_digest == state_root
+                assert sorted(proved) == sorted(item.page_digest for item in page_locations(cartridge, state_root))
+                reads = []; real_read = pager_module.read_tensor
+                pager_module.read_tensor = lambda *a, **k: (reads.append(a[2]), real_read(*a, **k))[1]
+                try:
+                    assert paged.step(tokens, seed=17)['logits'] == reference and not reads
+                    assert all(value.dtype == paged.mx.bfloat16 for value in paged._weights.values())
+                    assert 2 * sum(value.nbytes for value in paged._weights.values()) == whole.graph['parameter_bytes']
+                    # The smallest admissible cache cannot hold the model: evicted weights are read again, exactly.
+                    tight = NativeTransformer(cartridge, root, {**PROFILE, 'other_observed_bytes':
+                        whole.available_bytes - paged.declared_peak_bytes}, 'paged-tight', request_digest)
+                    tight.preload()
+                    assert not reads and tight.step(tokens, seed=17)['logits'] == reference and reads
+                finally:
+                    pager_module.read_tensor = real_read
+            if label == 'sparse':
+                # Q47: with the smallest admissible cache, routed experts are evicted by expected next use and reread exactly.
+                whole = NativeTransformer(cartridge, root, PROFILE, 'paged-whole', request_digest)
+                short = {**PROFILE, 'other_observed_bytes': whole.available_bytes - whole.declared_peak_bytes + 1}
+                floor = NativeTransformer(cartridge, root, short, 'paged-floor', request_digest).declared_peak_bytes
+                tight = NativeTransformer(cartridge, root, {**PROFILE, 'other_observed_bytes': whole.available_bytes - floor},
+                                          'paged-tight', request_digest)
+                assert tight.weight_cache_bytes is not None
+                assert tight.step(tokens, seed=17)['logits'] == whole.step(tokens, seed=17)['logits']
+                assert len(tight._weights) < len(whole._weights)
             # A second product entry starts from the currently published model, then commits its own context.
             arguments = dict(messages=messages, tools=tools, seed=17, temperature=0.0, max_tokens=steps)
             if pixels is not None:
@@ -361,6 +403,16 @@ def test_q1_q9_q10_q20_q30_q33_q47_q55_q58_q63_q66_l02_native_source_and_state(t
                     assert all(item['state'] == 'SUCCEEDED' for item in results), results
                     current_maps = load_root(cartridge, recover_generation(cartridge).root_digest)['tensor_maps']
                     assert {'state.'+broker.operation_id(item) for item in requests} <= {item['semantic_tensor_id'] for item in current_maps}
+                    # Q47/Q68: a serving broker answers its next request from the weights its last request proved.
+                    reads = []; real_read = pager_module.read_tensor
+                    pager_module.read_tensor = lambda *a, **k: (reads.append(a[2]), real_read(*a, **k))[1]
+                    try:
+                        again = asyncio.run(broker.generate_native(_request('run', 'resident', request['target'],
+                            {**arguments, 'max_tokens': 1}), cartridge, PROFILE, owner))
+                    finally:
+                        pager_module.read_tensor = real_read
+                    assert again['state'] == 'SUCCEEDED', again
+                    assert not [name for name in reads if not name.startswith(('asset.', 'state.'))]
             if label == 'image':
                 with _changed_asset(source, extents, 'preprocessor_config.json', lambda doc: doc.update(do_resize=True)) as (altered_source, altered_extents):
                     with pytest.raises(CassetteError) as processor_error:

@@ -13,9 +13,9 @@ from the matrix before touching a source account, model, or physical drive.
 
 | Record | Immutable identity |
 |---|---|
-| Acceptance matrix `cassette-first-complete-release`, schema version 4 | `blake3:372ddc5da3c64fd837bc95c2a0bca8a5aecc5d47862a1bf306f9f807dbde34c4` |
-| S26 deferred-live projection, `s26-deferred-live-v2` | `blake3:23d9e57572d0580e0626fd958b89f0e600f8dfdfac93f41897375a29ad82adcf` |
-| S26 machine gate | `blake3:f7c9a1e53346eef5053fc3b759e1f8236a5cae14ce4486f1806fa9a0a5d2a9d7` |
+| Acceptance matrix `cassette-first-complete-release`, schema version 4 | `blake3:36419e0a98336f9a675dfac4ac5f65feebe25856687b751485391b29efa6e976` |
+| S26 deferred-live projection, `s26-deferred-live-v5` | `blake3:598598488c0f06fc256baa2aabf3c7485ff3971c00763d63f1b5826a9bd1f66d` |
+| S26 machine gate | `blake3:9da64d343c3ebe63a92e9d056186691f936313b77d415123cb1f29b9f13e83a8` |
 | S27 complete J report | `sha256:a59b5b975fbbdb34df13aafa8a9a2d8d2e283331b307746fbd2d0c35a65dd4a3` |
 
 The identities above are those of the August 31 source. The matrix was amended on 2026-11-10 to

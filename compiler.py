@@ -4283,9 +4283,14 @@ def render_native_input(cartridge: str | Path, root_digest: str, messages: list[
             "stop_tokens": sorted(token for token in (declared if isinstance(declared, list) else [declared]) if type(token) is int)}
 
 
-def decode_native_tokens(cartridge: str | Path, root_digest: str, tokens: list[int]) -> str:
+def native_decoder(cartridge: str | Path, root_digest: str):
+    """Q10/Q63: one verified tokenizer read decodes every token of an operation on this root."""
     tokenizer = _native_tokenizer(_native_json(read_tensor(cartridge, root_digest, "asset.tokenizer.json"), root_digest))
-    return tokenizer.decode(tokens, skip_special_tokens=False)
+    return lambda tokens: tokenizer.decode(tokens, skip_special_tokens=False)
+
+
+def decode_native_tokens(cartridge: str | Path, root_digest: str, tokens: list[int]) -> str:
+    return native_decoder(cartridge, root_digest)(tokens)
 
 
 

@@ -117,6 +117,7 @@ traded for fewer lines. After correctness, fewer lines beat everything ranked be
     "sources.py": ["Q52"],
     "store.py": ["Q57"],
     "trainer.py": ["Q21"],
+    "tools/campaign.py": ["Q80"],
     "tools/capture_fixture.py": ["Q40"],
     "tools/genschema.py": ["Q33"],
     "tools/ledger.py": ["Q29"],

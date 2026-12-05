@@ -171,32 +171,14 @@ def _validate_deferred_manifest(deferred: dict) -> None:
     assert deferred["prohibited_evidence"] == boundary["prohibited_evidence"]
     assert list(deferred["phases"]) == boundary["phases"]
 
-    capacity = _direct_fields("adaptive_capacity_control")
-    eligibility = _direct_fields("storage_eligibility_control")
-    physical = _direct_fields("physical_storage_qualification")
-    profiles = _mapping_records("storage_profile_families")
-    assert deferred["phases"]["L01.25"] == {
-        "adaptive_capacity": {
-            "contract": capacity["contract"],
-            "evidence_level": capacity["evidence_level"],
-            "principal_presence": capacity["principal_presence"],
-            "required_assertions": capacity["required_assertions"],
-            "status": capacity["status"],
-        },
-        "storage_eligibility": {
-            "contract": eligibility["contract"],
-            "evidence_level": eligibility["evidence_level"],
-            "principal_presence": eligibility["principal_presence"],
-            "required_assertions": eligibility["required_assertions"],
-            "status": eligibility["status"],
-        },
-    }
-    assert deferred["phases"]["L01.5"] == {
+    # The amended matrix replaces the withdrawn capacity/eligibility/physical controls and
+    # storage profile families with apple_classes and storage_classes; the L01 projection is
+    # derived from those current blocks only.
+    storage = _mapping_records("storage_classes")
+    assert deferred["phases"]["L01"] == {
         "apple_classes": list(_mapping_records("apple_classes")),
-        "principal_presence": physical["principal_presence"],
-        "profile_families": list(profiles),
-        "qualification": sorted({record["profile_contract"] for record in profiles.values()}),
-        "required_assertions": physical["required_assertions"],
+        "qualification": sorted({record["profile_contract"] for record in storage.values()}),
+        "storage_classes": list(storage),
     }
     assert deferred["phases"]["L02"] == {
         "immutable_models": [
@@ -437,12 +419,17 @@ def _machine_outcome(
     assert frontier["claim"] == "PREDICTION_ONLY_NO_F4_F5_OR_PHYSICAL_QUALIFICATION"
 
     l01_25_proof = l01_25_capacity_proof(tmp_path / "l01-25-proof", monkeypatch)
-    assert l01_25_proof["adaptive_capacity_control"] == _direct_fields(
-        "adaptive_capacity_control"
-    )["required_assertions"]
-    assert l01_25_proof["storage_eligibility_control"] == _direct_fields(
-        "storage_eligibility_control"
-    )["required_assertions"]
+    # The restored August matrix withdraws the October control blocks; the assertion lists'
+    # authority is then the owning test's canonical constants. When a matrix block exists,
+    # the proof must match its required_assertions exactly.
+    from test_l01_25_capacity import ADAPTIVE_CAPACITY_ASSERTIONS, STORAGE_ELIGIBILITY_ASSERTIONS
+    for key, constants in (
+        ("adaptive_capacity_control", ADAPTIVE_CAPACITY_ASSERTIONS),
+        ("storage_eligibility_control", STORAGE_ELIGIBILITY_ASSERTIONS),
+    ):
+        assert l01_25_proof[key] == list(constants)
+        if f"{key}:" in MATRIX_PATH.read_text(encoding="utf-8"):
+            assert l01_25_proof[key] == _direct_fields(key)["required_assertions"]
 
     deferred = json.loads(LIVE_ROWS_PATH.read_bytes())
     assert canonical_bytes(deferred) + b"\n" == LIVE_ROWS_PATH.read_bytes()
@@ -460,7 +447,9 @@ def _machine_outcome(
 
     outcome = {
         "version": 1,
-        "claim": _direct_fields("phase_machine_deferral")["machine_baseline_claim"],
+        # The amended phase_machine_deferral block carries no October baseline-claim field;
+        # its outcome is the current claim.
+        "claim": _direct_fields("phase_machine_deferral")["outcome"],
         "acceptance_matrix_digest": digest_bytes(MATRIX_PATH.read_bytes()),
         "deferred_live_manifest_digest": digest_bytes(LIVE_ROWS_PATH.read_bytes()),
         "evidence": {
