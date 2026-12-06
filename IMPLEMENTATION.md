@@ -5,7 +5,120 @@ written; this file governs what is built next, what is already done, and when an
 The step queue below is the implementation counterpart of research/QUESTION_QUEUE.md: numbered,
 dependency-ordered, machine-checkable, resumable.
 
-## Current direction — 2026-12-04 express route (COMPLETE)
+## Current direction — release and paper, five stages (from 2026-12-06)
+
+Drew accepted five stages on 2026-12-06 and ordered them executed in succession. Each stage has
+exactly one test in `tests/test_stages.py`. A stage starts when its folder `evidence/stage<N>/`
+is created, which makes its test fail. The stage is done when that one test passes with the drive
+attached (`CASSETTE_VERIFY_DRIVE=1`). No review or approval closes a stage. The test is the only
+judge; read its docstring for the exact fields `evidence/stage<N>/result.json` must hold.
+
+Rules for every stage:
+- Work on the Mac in `/Volumes/LaCie/drewwiberg-lacie/cassette`, on `main`. Follow `AGENTS.md`.
+- Model and training files live only on the LaCie. Raw logs go in
+  `/Volumes/LaCie/drewwiberg-lacie/codex-runtime/cassette-stage<N>/`.
+- Fix faults one at a time in the existing code. No redesign. Write every number into
+  `FIRST_PRINCIPLES.md`. A failed check is recorded as failed.
+- Held-out score: mean next-token loss over the response tokens of each held-out example,
+  computed by Cassette's own training objective. Lower is better.
+- Long jobs run detached with a log. Never start a second copy of a running job.
+- Drew is needed only for: a password, a licence acceptance, a payment, a physical action, or
+  anything posted under his name. Do everything else first.
+- To finish a stage: run its test with `CASSETTE_VERIFY_DRIVE=1`, then the full suite, then
+  `python tools/ledger.py --prove-j`, commit the regenerated report, push `main`, and create the
+  next stage's folder with a `started.json`.
+
+### Stage 1 — Make training actually change the model (started 2026-12-06)
+
+Test: `test_stage1_q70_q25_q23_training_changes_the_model`.
+
+Every model comes from Ollama, at full precision (an `fp16` tag). Nothing is downloaded from
+Hugging Face.
+
+1. Download the full-precision SmolLM 135M from Ollama to the cartridge with `cassette go`
+   (confirm the exact `fp16` tag on ollama.com, for example `smollm:135m-instruct-v0.2-fp16`).
+2. Make it prepare. Today Cassette's preparation reads only SafeTensors, so an Ollama model stops
+   with MODEL_UNSUPPORTED (S24, and the unexplained 11 November failure). Teach the existing
+   preparation to read the GGUF file's F16 tensors and widen them exactly, as it already does for
+   BF16. Then ask it a question to prove it runs.
+3. Dataset: `databricks-dolly-15k.jsonl` from the `databrickslabs/dolly` GitHub repository
+   (CC BY-SA 3.0). Download it to the cartridge and record its sha256. If it is not there, use
+   another openly licensed instruction file that is not on Hugging Face and record why.
+4. Pick 50 held-out examples with seed 20261206. Train on other examples. Record both id lists
+   and the number of training tokens.
+5. Score the model on the 50 held-out examples. Save one loss per example.
+6. Fine-tune it on the drive with `ADAPTER_SFT` through `broker.train_native`. Record the settings.
+7. Score the trained model on the same 50 examples.
+8. Ask the original and the trained model the first five held-out examples. Save both answers.
+9. Run the same training again, kill it with SIGINT in the middle window, resume it, and record
+   the sha256 of the adapter weights from both runs. They must be identical.
+10. List files of 50 MB or more created on the Mac's internal disk (`/Users`, `/private/var`,
+    `/tmp`) during the runs. Record the paths searched and anything found.
+11. Write `evidence/stage1/result.json` and finish the stage.
+
+### Stage 2 — Release
+
+Test: `test_stage2_q52_q80_release_is_reproducible`.
+
+1. Add a `train` command to `cli.py` that runs adapter fine-tuning on the selected drive through
+   the existing broker path. No new training code.
+2. Rewrite `README.md` with three sections: `## What works` (with Stage 1's two held-out losses to
+   three decimals), `## What is not included` (Kimi K3 and the other large models, Codex, OpenClaw,
+   Hermes and custom clients, Tinker, and the spinning-disk save times), and `## Quick start`
+   (install, `cassette go`, `cassette prepare`, `cassette train`, `cassette serve --client ollama`).
+3. Make a new macOS user account on the Air with nothing from Cassette in it. A person, or a fresh
+   agent session that has not worked on Cassette, follows the quick start there word for word.
+   Fix anything they get stuck on and repeat until every step passes. Record each step.
+4. Set the version in `pyproject.toml` to `0.1.0`, tag `v0.1.0`, and push the tag.
+5. Write the announcement in `docs/release/announcement.md`. Drew posts it. Record the link.
+6. If the only thing missing is Drew's announcement link, start Stage 3 and come back.
+
+### Stage 3 — Experiments for the paper
+
+Test: `test_stage3_q70_q25_q28_q23_experiments_for_the_paper`.
+
+1. Download the full-precision SmolLM 360M and 1.7B from Ollama (`fp16` tags). Repeat Stage 1
+   steps 2 and 5 to 10 on each, with Stage 1's exact dataset split. Include the 135M numbers.
+2. For each model record Cassette's training time and the bytes it wrote to the drive.
+3. For each model, train the same adapter on the same data in ordinary memory with `mlx-lm` in a
+   separate virtual environment (not a Cassette dependency), converting the same Ollama weights
+   locally with no new download. Record its time and its held-out loss on the same 50 examples.
+4. Write `paper/failures.md` with `## Big-model method` (134 s per block, 6,144,000 blocks, no bytes
+   saved) and `## Save times on a spinning disk` (the measured flush times), from the work log.
+5. Write `evidence/stage3/result.json` and finish the stage.
+
+### Stage 4 — Write the paper
+
+Test: `test_stage4_q80_q35_paper_reports_the_measured_results`.
+
+1. Write `paper/cassette.md`. Title it with the claim: training a language model where it sits on
+   an external drive, with every byte verified. Sections: Abstract, Introduction, How Cassette
+   stores and verifies a model, How training writes new versions safely, Results, What failed,
+   Related work, References.
+2. Results reports every Stage 3 model with its two held-out losses to three decimals, the
+   in-memory comparison, the bytes written, and the resume result.
+3. Do a full related-work search (drive-resident inference, out-of-core and SSD offloaded training,
+   parameter-efficient fine-tuning, verified model storage). Cite at least ten works with links.
+4. Build `paper/cassette.pdf` from the Markdown with pandoc.
+5. Prepare the arXiv package. Drew submits it under his account. Record the link.
+6. Pick the earliest suitable workshop deadline on systems or efficient machine learning, record
+   why, prepare the submission. Drew submits it. Record the venue, date and submission id.
+
+### Stage 5 — Train a model larger than the Mac's memory
+
+Test: `test_stage5_q47_q70_q23_trains_a_model_larger_than_memory`.
+
+1. Model: Qwen3 14B from Ollama at full precision (`qwen3:14b-fp16`, about 29.5 GB, larger than
+   the Air's 24 GiB). Confirm the tag and size on ollama.com, then download it with `cassette go`.
+2. Extend the less-memory route that answering already uses (`pager.NativeTransformer` admission
+   and eviction, 2026-11-11) to training, so adapter training admits only the weights in use and
+   reloads the rest from the drive. Keep every weight exact.
+3. Train it with Stage 1's dataset split. Score before and after. Record peak process memory.
+4. Run the kill-and-resume check and the internal-disk scan.
+5. Add the result to `paper/cassette.md` and rebuild the PDF.
+6. Write `evidence/stage5/result.json` and finish the stage.
+
+## Earlier direction — 2026-12-04 express route (COMPLETE)
 
 On 2026-12-04, Drew set the express route to completion: no big or frontier model is required,
 micro models downloaded directly to the external drive are accepted, Ollama is the sole required

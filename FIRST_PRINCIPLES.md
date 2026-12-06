@@ -585,3 +585,27 @@ Restoration evidence and the replaced documents: /Volumes/LaCie/drewwiberg-lacie
   proofs passed, and `tools/generated/s27_j_report.json` regenerated cleanly at
   `sha256:a4562d07eb8b477a4d8b10c46d0cefd1216f1dc1ed9c96bca8c39a3335309c0d` with
   `J = (0, 0, 17945, 1, 1, 9, 0, 0, 8425096)` and 0 ledger violations.
+- 2026-12-06 review of the 4 December training run, from its recorded numbers. Fine-tuning loss
+  moved from 4.185191/4.328757 to 4.185189/4.328753 on two sequences over two epochs; preference
+  training ended at 0.693159, which is the loss of a model unchanged from its reference
+  (ln 2 = 0.693147); continued pretraining recorded one loss with no before value. The trained
+  model's Ollama answer matches the untrained model's answer of 10 November. The run proves that
+  training executes on the drive, publishes a child and serves it. It does not show the model
+  learning.
+- 2026-12-06 Drew accepted five stages toward release and an academic paper: (1) make training
+  change the model, (2) release, (3) experiments for the paper, (4) write the paper, (5) train a
+  model larger than the Mac's memory. Each stage has exactly one test in `tests/test_stages.py`; a
+  stage starts when `evidence/stage<N>/` exists and its test then fails until the stage's result
+  passes. The steps are in `IMPLEMENTATION.md` under "Current direction". Choices made to fill the
+  plan, scaled back and Ollama only (no Hugging Face downloads, at Drew's instruction): models are
+  full-precision Ollama tags (SmolLM 135M; SmolLM 135M, 360M and 1.7B in Stage 3; Qwen3 14B in
+  Stage 5); dataset `databricks-dolly-15k.jsonl` from GitHub (CC BY-SA 3.0); 50 held-out examples
+  by seed 20261206; held-out score is mean next-token loss over response tokens; improvement
+  decided by a one-sided 95% paired bootstrap, seed 20261206, 10,000 trials; resume judged by
+  identical adapter-weight digests; Stage 3 compares against an `mlx-lm` in-memory baseline;
+  release version 0.1.0. Preparation reads only SafeTensors today, so Stage 1 first makes an
+  Ollama GGUF model prepare. Exact Ollama tags and sizes were not checked here; each stage
+  confirms them first. Stage 1 started 2026-12-06: its test fails because `evidence/stage1/result.json` does
+  not exist; the tests for Stages 2 to 5 skip because those stages have not started. The test file
+  changes the evidence digest, so the committed J report is stale until Stage 1 finishes and
+  `tools/ledger.py --prove-j` is rerun on the Mac.

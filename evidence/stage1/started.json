@@ -1,0 +1,6 @@
+{
+  "stage": 1,
+  "started": "2026-12-06",
+  "test": "tests/test_stages.py::test_stage1_q70_q25_q23_training_changes_the_model",
+  "result_file": "evidence/stage1/result.json"
+}
