@@ -5,9 +5,10 @@ written; this file governs what is built next, what is already done, and when an
 The step queue below is the implementation counterpart of research/QUESTION_QUEUE.md: numbered,
 dependency-ordered, machine-checkable, resumable.
 
-## Current direction — release and paper, five stages (from 2026-12-06)
+## Current direction — release and paper, four stages (from 2026-12-06)
 
-Drew accepted five stages on 2026-12-06 and ordered them executed in succession. Each stage has
+Drew accepted these stages on 2026-12-06 and ordered them executed in succession. Small Ollama
+models only; nothing is downloaded from Hugging Face and no large model is used. Each stage has
 exactly one test in `tests/test_stages.py`. A stage starts when its folder `evidence/stage<N>/`
 is created, which makes its test fail. The stage is done when that one test passes with the drive
 attached (`CASSETTE_VERIFY_DRIVE=1`). No review or approval closes a stage. The test is the only
@@ -63,7 +64,7 @@ Test: `test_stage2_q52_q80_release_is_reproducible`.
 1. Add a `train` command to `cli.py` that runs adapter fine-tuning on the selected drive through
    the existing broker path. No new training code.
 2. Rewrite `README.md` with three sections: `## What works` (with Stage 1's two held-out losses to
-   three decimals), `## What is not included` (Kimi K3 and the other large models, Codex, OpenClaw,
+   three decimals), `## What is not included` (Codex, OpenClaw,
    Hermes and custom clients, Tinker, and the spinning-disk save times), and `## Quick start`
    (install, `cassette go`, `cassette prepare`, `cassette train`, `cassette serve --client ollama`).
 3. Make a new macOS user account on the Air with nothing from Cassette in it. A person, or a fresh
@@ -103,20 +104,6 @@ Test: `test_stage4_q80_q35_paper_reports_the_measured_results`.
 5. Prepare the arXiv package. Drew submits it under his account. Record the link.
 6. Pick the earliest suitable workshop deadline on systems or efficient machine learning, record
    why, prepare the submission. Drew submits it. Record the venue, date and submission id.
-
-### Stage 5 — Train a model larger than the Mac's memory
-
-Test: `test_stage5_q47_q70_q23_trains_a_model_larger_than_memory`.
-
-1. Model: Qwen3 14B from Ollama at full precision (`qwen3:14b-fp16`, about 29.5 GB, larger than
-   the Air's 24 GiB). Confirm the tag and size on ollama.com, then download it with `cassette go`.
-2. Extend the less-memory route that answering already uses (`pager.NativeTransformer` admission
-   and eviction, 2026-11-11) to training, so adapter training admits only the weights in use and
-   reloads the rest from the drive. Keep every weight exact.
-3. Train it with Stage 1's dataset split. Score before and after. Record peak process memory.
-4. Run the kill-and-resume check and the internal-disk scan.
-5. Add the result to `paper/cassette.md` and rebuild the PDF.
-6. Write `evidence/stage5/result.json` and finish the stage.
 
 ## Earlier direction — 2026-12-04 express route (COMPLETE)
 

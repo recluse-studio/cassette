@@ -1,4 +1,4 @@
-# test_stages.py — the one acceptance test for each of the five release-and-paper stages (Q23/Q25/Q47/Q52/Q70/Q80); depends on store.py.
+# test_stages.py — the one acceptance test for each of the four release-and-paper stages (Q23/Q25/Q52/Q70/Q80); depends on store.py.
 """One test per stage. Each test is the only thing that closes its stage.
 
 A stage starts when its folder ``evidence/stage<N>/`` exists. Before that the stage's test is
@@ -170,7 +170,7 @@ def test_stage2_q52_q80_release_is_reproducible():
         assert f"{value:.3f}" in works, f"'What works' must state the Stage 1 held-out loss {value:.3f}"
 
     missing = _section(readme, "## What is not included")
-    for term in ("Kimi K3", "Codex", "OpenClaw", "Hermes", "Tinker", "spinning"):
+    for term in ("Codex", "OpenClaw", "Hermes", "Tinker", "spinning"):
         assert term in missing, f"'What is not included' must mention {term}"
 
     quick = _section(readme, "## Quick start")
@@ -253,28 +253,3 @@ def test_stage4_q80_q35_paper_reports_the_measured_results():
     assert str(result["preprint_url"]).startswith("https://"), "record the preprint link"
     workshop = result["workshop"]
     assert workshop["venue"] and re.match(r"^\d{4}-\d{2}-\d{2}$", workshop["submitted"]) and workshop["submission_id"]
-
-
-def test_stage5_q47_q70_q23_trains_a_model_larger_than_memory():
-    """Stage 5 (Q47/Q70/Q23): a model whose stored weights exceed the Mac's memory trains on the drive.
-
-    evidence/stage5/result.json records: machine_memory_bytes; peak_process_bytes;
-    model {source, locator, precision, manifest_digest, stored_weight_bytes, cartridge, base_root, base_identity, trained_root, trained_identity};
-    heldout {base_loss[50], trained_loss[50]}; resume {...as Stage 1}; internal_disk_scan.
-    paper/cassette.md reports the model and its two held-out losses.
-    """
-    result = _result(5)
-    model, memory = result["model"], result["machine_memory_bytes"]
-    _ollama_model(model, model["locator"].split("-")[0])
-    assert model["stored_weight_bytes"] > memory, "the model must be larger than the Mac's memory"
-    assert 0 < result["peak_process_bytes"] < memory, "training must stay inside the Mac's memory"
-    base, trained = _losses(result["heldout"], "base_loss"), _losses(result["heldout"], "trained_loss")
-    _improves(base, trained, model["locator"])
-    _resume(result["resume"], model["locator"])
-    _internal_disk_clean(result["internal_disk_scan"], model["locator"])
-    paper = (REPO / "paper" / "cassette.md").read_text(encoding="utf-8")
-    assert model["locator"] in paper, "the paper must report the larger-than-memory result"
-    for value in (_mean(base), _mean(trained)):
-        assert f"{value:.3f}" in paper, f"the paper must state the held-out loss {value:.3f}"
-    _verify_on_drive([(model["cartridge"], model["base_root"], model["base_identity"]),
-                      (model["cartridge"], model["trained_root"], model["trained_identity"])])
