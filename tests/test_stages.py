@@ -226,30 +226,75 @@ def test_stage3_q70_q25_q28_q23_experiments_for_the_paper():
     _verify_on_drive(roots)
 
 
-def test_stage4_q80_q35_paper_reports_the_measured_results():
-    """Stage 4 (Q80/Q35): the paper states the measured results, cites related work, and is posted and submitted.
+PAPER_SECTIONS = ("## Abstract", "## Introduction", "## Related work", "## Mathematical method",
+                  "## System design", "## Experimental method", "## Results", "## What failed",
+                  "## Discussion", "## Limitations", "## Conclusion", "## References")
+REVIEW_THEMES = ("### Running models from storage", "### Training with less memory than the model",
+                 "### Adapter fine-tuning", "### Checkpointing and crash-safe writes",
+                 "### Content-addressed and verified storage", "### On-device and edge training")
+MIN_REFERENCES = 60
+MIN_REVIEW_WORDS = 3000
+MIN_PAPER_WORDS = 9000
+MIN_EQUATIONS = 8
 
-    paper/cassette.md is the source and paper/cassette.pdf the built file.
-    evidence/stage4/result.json records: preprint_url; workshop {venue, submitted, submission_id}.
+
+def _cited(text):
+    """Reference numbers cited in the text, from marks such as [7] or [3, 12]."""
+    return {int(n) for group in re.findall(r"\[(\d+(?:\s*,\s*\d+)*)\]", text) for n in re.split(r"\s*,\s*", group)}
+
+
+def test_stage4_q80_q35_paper_reports_the_measured_results():
+    """Stage 4 (Q80/Q35): a full research paper with the measured results, the maths, and a thorough literature review.
+
+    paper/cassette.md is the source and paper/cassette.pdf the built file. References are numbered
+    lines "[n] authors, title, venue, year, https://link". paper/references.json lists every
+    reference as {n, title, url, checked} where checked is the date the link was opened and the
+    title confirmed. evidence/stage4/result.json records: preprint_url;
+    submission {venue, reason, submitted, submission_id}.
     """
     result = _result(4)
     stage3 = json.loads((EVIDENCE / "stage3" / "result.json").read_text(encoding="utf-8"))
     paper = (REPO / "paper" / "cassette.md").read_text(encoding="utf-8")
     title = paper.splitlines()[0].lower()
     assert title.startswith("# ") and "train" in title and "drive" in title, "the title must state the central claim"
-    for heading in ("## Abstract", "## Introduction", "## How Cassette stores and verifies a model",
-                    "## How training writes new versions safely", "## Results", "## What failed",
-                    "## Related work", "## References"):
-        _section(paper, heading)
-    results = _section(paper, "## Results")
+    sections = {heading: _section(paper, heading) for heading in PAPER_SECTIONS}
+    assert len(paper.split()) >= MIN_PAPER_WORDS, f"the paper needs at least {MIN_PAPER_WORDS} words"
+    assert 150 <= len(sections["## Abstract"].split()) <= 300, "the abstract is 150 to 300 words"
+
+    entries = re.findall(r"^\[(\d+)\] .*https?://\S+", sections["## References"], flags=re.MULTILINE)
+    numbers = [int(n) for n in entries]
+    assert numbers == list(range(1, len(numbers) + 1)), "references are numbered 1, 2, 3, ... each with a link"
+    assert len(numbers) >= MIN_REFERENCES, f"cite at least {MIN_REFERENCES} works"
+    body = paper[: paper.index("## References")]
+    assert _cited(body) == set(numbers), "every reference is cited in the text, and every citation has a reference"
+    checked = json.loads((REPO / "paper" / "references.json").read_text(encoding="utf-8"))
+    assert sorted(item["n"] for item in checked) == numbers, "paper/references.json lists every reference"
+    for item in checked:
+        assert item["title"] and str(item["url"]).startswith("http"), f"reference {item['n']} needs a title and link"
+        assert re.match(r"^\d{4}-\d{2}-\d{2}$", item["checked"]), f"reference {item['n']} was not opened and confirmed"
+
+    review = sections["## Related work"]
+    assert len(review.split()) >= MIN_REVIEW_WORDS, f"the literature review needs at least {MIN_REVIEW_WORDS} words"
+    for theme in REVIEW_THEMES:
+        part = re.search(rf"^{re.escape(theme)}\s*$(.*?)(?=^#{{1,3}} |\Z)", review, flags=re.MULTILINE | re.DOTALL)
+        assert part, f"Related work needs the part '{theme}'"
+        assert len(_cited(part.group(1))) >= 6, f"'{theme}' must discuss at least six works"
+
+    maths = sections["## Mathematical method"]
+    assert len(re.findall(r"\$\$.+?\$\$", maths, flags=re.DOTALL)) >= MIN_EQUATIONS, "state the method in equations"
+    for term in ("cross-entropy", "bootstrap", "adapter", "digest"):
+        assert term in maths.lower(), f"Mathematical method must define '{term}'"
+
+    results = sections["## Results"]
     for model in stage3["models"]:
         assert model["locator"] in results, f"Results must report {model['locator']}"
         for key in ("base_loss", "trained_loss"):
             value = _mean(model["heldout"][key])
             assert f"{value:.3f}" in results, f"Results must state {model['locator']} {key} {value:.3f}"
-    references = re.findall(r"https?://\S+", _section(paper, "## References"))
-    assert len(references) >= 10, "cite at least ten related works with links"
+    assert re.search(r"\d", sections["## What failed"]), "What failed must give the measured numbers"
+
     assert (REPO / "paper" / "cassette.pdf").read_bytes().startswith(b"%PDF"), "build paper/cassette.pdf"
     assert str(result["preprint_url"]).startswith("https://"), "record the preprint link"
-    workshop = result["workshop"]
-    assert workshop["venue"] and re.match(r"^\d{4}-\d{2}-\d{2}$", workshop["submitted"]) and workshop["submission_id"]
+    submission = result["submission"]
+    assert submission["venue"] and submission["reason"] and submission["submission_id"]
+    assert re.match(r"^\d{4}-\d{2}-\d{2}$", submission["submitted"])

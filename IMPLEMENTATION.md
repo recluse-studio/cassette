@@ -88,22 +88,42 @@ Test: `test_stage3_q70_q25_q28_q23_experiments_for_the_paper`.
    saved) and `## Save times on a spinning disk` (the measured flush times), from the work log.
 5. Write `evidence/stage3/result.json` and finish the stage.
 
-### Stage 4 — Write the paper
+### Stage 4 — Write the research paper
 
 Test: `test_stage4_q80_q35_paper_reports_the_measured_results`.
 
-1. Write `paper/cassette.md`. Title it with the claim: training a language model where it sits on
-   an external drive, with every byte verified. Sections: Abstract, Introduction, How Cassette
-   stores and verifies a model, How training writes new versions safely, Results, What failed,
-   Related work, References.
-2. Results reports every Stage 3 model with its two held-out losses to three decimals, the
-   in-memory comparison, the bytes written, and the resume result.
-3. Do a full related-work search (drive-resident inference, out-of-core and SSD offloaded training,
-   parameter-efficient fine-tuning, verified model storage). Cite at least ten works with links.
-4. Build `paper/cassette.pdf` from the Markdown with pandoc.
-5. Prepare the arXiv package. Drew submits it under his account. Record the link.
-6. Pick the earliest suitable workshop deadline on systems or efficient machine learning, record
-   why, prepare the submission. Drew submits it. Record the venue, date and submission id.
+1. Literature review first. Search each of the six themes below until new searches stop turning
+   up new relevant work. Open every source and confirm its title, authors, venue and year before
+   citing it. Record each one in `paper/references.json` with the date it was opened. Nothing is
+   cited from memory. At least 60 works in total, at least six discussed under each theme:
+   - Running models from storage
+   - Training with less memory than the model
+   - Adapter fine-tuning
+   - Checkpointing and crash-safe writes
+   - Content-addressed and verified storage
+   - On-device and edge training
+2. Write `paper/cassette.md`. Title it with the claim: training a language model where it sits on
+   an external drive, with every byte verified. Sections, in this order: Abstract, Introduction,
+   Related work, Mathematical method, System design, Experimental method, Results, What failed,
+   Discussion, Limitations, Conclusion, References. At least 9,000 words; abstract 150–300 words.
+3. Related work (at least 3,000 words) has one part per theme. Each part says what the prior work
+   does, what it does not do, and exactly where Cassette differs. It ends with a plain statement
+   of what is new here and what is not.
+4. Mathematical method states, in equations: the model and adapter parameterisation, the training
+   objective, the held-out cross-entropy score, the paired bootstrap test with its seed and trial
+   count, the digest and identity definitions, and the save-order guarantee that makes a killed
+   run resume to the same bytes. Take the definitions from MATHS.md and the code; state only what
+   the experiments used.
+5. Results reports every Stage 3 model with its two held-out losses to three decimals, the
+   confidence bound, the in-memory comparison, the time, the bytes written, and the resume result,
+   in tables. What failed reports the big-model method and the spinning-disk save times with
+   their measured numbers. Discussion draws the findings together and says what they mean.
+6. Build `paper/cassette.pdf` from the Markdown with pandoc.
+7. Choose the publication venue: list the candidate journals, conferences and workshops whose
+   scope fits and whose deadline is open, pick one, and record why. Format the paper to that
+   venue's rules.
+8. Prepare the arXiv package and the venue submission. Drew submits both under his name. Record
+   the preprint link, the venue, the date and the submission id in `evidence/stage4/result.json`.
 
 ## Earlier direction — 2026-12-04 express route (COMPLETE)
 

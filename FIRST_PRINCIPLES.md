@@ -607,3 +607,8 @@ Restoration evidence and the replaced documents: /Volumes/LaCie/drewwiberg-lacie
   not exist; the tests for Stages 2 to 4 skip because those stages have not started. The test file
   changes the evidence digest, so the committed J report is stale until Stage 1 finishes and
   `tools/ledger.py --prove-j` is rerun on the Mac.
+- 2026-12-08 Drew restated the finish: four stages, one test each, stop after each pass and ask
+  him to continue. Stage 4 is now a full research paper: literature review of at least 60 opened
+  and confirmed works across six themes, a mathematical method section, results, discussion, and
+  a chosen publication venue. The Stage 4 test and plan were rewritten to require this. AGENTS.md
+  now says every model comes from Ollama. No stage evidence changed; Stage 1 is still open.

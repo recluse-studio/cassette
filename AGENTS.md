@@ -20,8 +20,8 @@ Drew's 2026-12-04 instruction sets the express route to completion:
 - No big or frontier model is required (Kimi K3, Llama-4-Scout, Qwen3-235B, Qwen3-30B,
   and the F4/F5 compiled big-model gates are withdrawn).
 - Micro models downloaded directly to the external drive are accepted.
-- Ollama is the sole required live client (and Ollama micro-model downloads are accepted
-  alongside Hugging Face micro models used for native training).
+- Ollama is the sole required live client, and every model, including those used for native
+  training, is downloaded from Ollama.
 - Completion proves external-drive qualification, verified micro-model download with
   interrupt/resume, preparation, real drive-resident adapter training (SFT, DPO, and
   continued pretraining with atomic child publication), serving the trained child
