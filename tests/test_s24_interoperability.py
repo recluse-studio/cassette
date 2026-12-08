@@ -477,8 +477,10 @@ def test_q5_q6_q26_q51_q54_q57_q58_machine_interoperability_update_and_removal(
     ollama_operation, _, ollama_broker = _machine_replay(
         tmp_path, monkeypatch, "ollama", ollama_payload, ollama_material
     )
+    # Q52/Q57: GGUF now prepares through its header; this fixture is SafeTensors bytes named .gguf,
+    # so the store refuses it as a malformed GGUF rather than as an unsupported container.
     assert ollama_operation["state"] == "FAILED"
-    assert ollama_operation["error"]["code"] == "MODEL_UNSUPPORTED"
+    assert (ollama_operation["error"]["code"], ollama_operation["error"]["object_id"]) == ("ROOT_INVALID", "model.gguf")
     ollama_broker.close()
 
     exported = {}

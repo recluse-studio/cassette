@@ -24,6 +24,8 @@ from store import _read_page, canonical_bytes, digest_bytes, load_root, page_loc
 _CASES = {row["case_id"]: row for row in DISPATCH_ROWS}
 _ADAPTER_MERGE_CASE = "mlx.adapter_merge.i8_f32.rank1.2x3"
 _GIB = 1024**3
+# Stored bytes per native weight element; every width widens exactly to float32.
+_NATIVE_WIDTHS = {"F32": 4, "F16": 2, "BF16": 2}
 _MAX_ITEMS = 1_048_576
 _MAX_U64 = 2**64 - 1
 _MAX_BINARY64_INTEGER = int(sys.float_info.max)
@@ -3701,6 +3703,8 @@ class NativeTransformer:
         if self.graph.get("dispatch_digest") != _digest(NATIVE_OPERATORS):
             raise _error("UNSUPPORTED_OPERATOR", root_digest, "Q30: generated native dispatch", "native dispatch identity is stale")
         self.maps = {row["semantic_tensor_id"]: row for row in root["tensor_maps"]}
+        self._interleaved_rows = {node["weights"][0] for node in self.graph["nodes"]
+                                  if node["parameters"].get("rotary_rows") == "interleaved"}
         self.mx, _ = _mlx_runtime()
         _require_runtime(root_digest, self.mx)
         # Q47: memory is admitted for the positions this operation can reach, never beyond the source context.
@@ -3825,7 +3829,7 @@ class NativeTransformer:
             held += sum(span["length"] for span in row["spans"])
             if paged and held > limit:
                 break
-            if row["dtype"] in ("F32", "BF16"):
+            if row["dtype"] in _NATIVE_WIDTHS:
                 for span in row["spans"]:
                     self._page_users.setdefault(span["page_digest"], []).append(
                         (name, len(row["spans"]), span["tensor_offset"], span["offset"], span["length"]))
@@ -3838,7 +3842,7 @@ class NativeTransformer:
             if name in self._weights:
                 continue
             buffer, filled = self._partial.setdefault(
-                name, (bytearray((2 if self.maps[name]["dtype"] == "BF16" else 4) * math.prod(self.maps[name]["shape"])), set()))
+                name, (bytearray(_NATIVE_WIDTHS[self.maps[name]["dtype"]] * math.prod(self.maps[name]["shape"])), set()))
             buffer[tensor_offset:tensor_offset + length] = payload[offset:offset + length]
             filled.add(tensor_offset)
             if len(filled) == spans:
@@ -3886,7 +3890,7 @@ class NativeTransformer:
 
     def _weight(self, name: str, *, exact_source: bool = False, payload=None):
         row = self.maps[name]
-        if row["dtype"] not in ("F32", "BF16"):
+        if row["dtype"] not in _NATIVE_WIDTHS:
             raise _error("UNSUPPORTED_OPERATOR", name, "Q30: native weight representation", "native float32 dispatch cannot consume this source dtype")
         prepared = self.compiled and not exact_source
         # Q47 admission already charges every native weight to memory, so one verified read serves the whole operation.
@@ -3903,9 +3907,15 @@ class NativeTransformer:
             payload = b"".join(pages[span["page_digest"]][span["offset"]:span["offset"]+span["length"]] for span in row["spans"])
         elif payload is None:
             payload = read_tensor(self.cartridge, self.root_digest, name)
-        # bfloat16 widens exactly to float32; the dispatch computes in float32 either way.
+        # float16 and bfloat16 widen exactly to float32; the dispatch computes in float32 either way.
         source = (self.mx.array(memoryview(payload).cast("f")) if row["dtype"] == "F32"
-                  else self.mx.array(memoryview(payload).cast("H")).view(self.mx.bfloat16)).reshape(row["shape"])
+                  else self.mx.array(memoryview(payload).cast("H")).view(
+                      self.mx.float16 if row["dtype"] == "F16" else self.mx.bfloat16)).reshape(row["shape"])
+        if name in self._interleaved_rows:
+            # Q52: undo the GGUF rotary interleave per head (rows 2i, 2i+1 return to i, i + d/2); a pure row move.
+            rows, columns = row["shape"]
+            source = source.reshape(rows // self.graph["head_dim"], self.graph["head_dim"] // 2, 2, columns
+                                    ).swapaxes(1, 2).reshape(rows, columns)
         value = source.astype(self.mx.float32)
         for manifest in self.training:
             matches = [item for item in manifest["adapters"] if item["tensor_id"] == name]

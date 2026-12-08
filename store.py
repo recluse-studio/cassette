@@ -2339,12 +2339,17 @@ def _safetensors_header(
 
 
 def _gguf_header(
-    handle, object_id: str, artifact_hasher
+    handle, object_id: str, artifact_hasher, *, metadata_out: dict | None = None, header_only: bool = False
 ) -> tuple[int, int, dict, tuple[tuple, ...]]:
-    """Parse one bounded GGUF v2/v3 header and return exact tensor byte intervals."""
+    """Parse one bounded GGUF v2/v3 header and return exact tensor byte intervals.
 
-    file_size = os.fstat(handle.fileno()).st_size
+    metadata_out receives the complete parsed metadata. header_only parses a header with no tensor
+    bytes after it, such as the verified header asset of an adopted GGUF, and skips the range proof.
+    """
+
     header_start = handle.tell()
+    file_size = handle.seek(0, os.SEEK_END)
+    handle.seek(header_start)
 
     def take(length: int, description: str) -> bytes:
         if length < 0 or handle.tell() - header_start + length > _GGUF_HEADER_BYTES:
@@ -2456,6 +2461,10 @@ def _gguf_header(
     data_size = file_size - data_start
     if data_size < 0:
         _q57_reject(object_id, "GGUF header extends beyond the source file")
+    if metadata_out is not None:
+        metadata_out.update(metadata)
+    if header_only:
+        return data_start, 0, {"version": str(version)}, tuple(sorted(tensor_rows))
 
     cursor = 0
     for name, _, _, start, end in sorted(tensor_rows, key=lambda row: (row[3], row[4], row[0])):
@@ -3156,6 +3165,48 @@ def inspect_safetensors(source: str | Path | int, expected_digest: str, *, io_ob
     }
 
 
+def read_gguf_header(source: int | bytes, object_id: str) -> dict:
+    """Q1/Q52: parse a GGUF header from a source descriptor or from its verified header bytes.
+
+    Returns the byte offset of the tensor data, the complete metadata, and every tensor as a
+    row-major shape with its interval inside the tensor data. Nothing is hashed here: adoption
+    proves the whole artifact digest and the store proves every header page it serves.
+    """
+
+    import io
+
+    metadata: dict = {}
+    null_hasher = hashlib.sha256()
+    original_offset = None
+    try:
+        if type(source) is int:
+            # A duplicated descriptor shares the file offset, so the caller's offset is restored afterwards.
+            original_offset = os.lseek(source, 0, os.SEEK_CUR)
+            handle = os.fdopen(os.dup(source), "rb", closefd=True)
+            header_only = False
+        else:
+            handle = io.BytesIO(source)
+            header_only = True
+        with handle:
+            handle.seek(0)
+            data_start, _, summary, tensors = _gguf_header(
+                handle, object_id, null_hasher, metadata_out=metadata, header_only=header_only)
+    except OSError as error:
+        _q57_reject(object_id, f"GGUF source is unavailable: {error}", "SOURCE_UNAVAILABLE")
+    finally:
+        if original_offset is not None:
+            os.lseek(source, original_offset, os.SEEK_SET)
+    return {
+        "data_start": data_start,
+        "version": summary["version"],
+        "metadata": metadata,
+        "tensors": [
+            {"semantic_tensor_id": name, "dtype": dtype, "shape": list(shape), "offset": start, "length": end - start}
+            for name, dtype, shape, start, end in tensors
+        ],
+    }
+
+
 def _cartridge_root_payload(
     material: IdentityTuple,
     identity_record: dict,
@@ -3516,6 +3567,13 @@ def adopt_safetensors(
                 if artifact_path.endswith(".json"):
                     data_start, data_size, metadata = 0, size, {}
                     tensors = (("asset." + artifact_path, "U8", (size,), 0, size),)
+                elif artifact_path.endswith(".gguf"):
+                    # Q52: an Ollama GGUF carries its settings, tokenizer and template in its header;
+                    # the header is kept as one verified semantic asset beside the zero-copy tensors.
+                    data_start, data_size, metadata, tensors = _gguf_header(handle, object_id, hashes)
+                    if any(name.startswith(("asset.", "state.")) for name, *_ in tensors):
+                        _q57_reject(object_id, "source tensor uses a reserved semantic-asset or runtime-state name")
+                    tensors = (("asset." + artifact_path, "U8", (data_start,), -data_start, 0), *tensors)
                 else:
                     data_start, data_size, metadata, tensors = _safetensors_header(
                         handle, object_id, hashes
@@ -3581,7 +3639,7 @@ def adopt_safetensors(
             tensor_maps.append(TensorMap(name, shape, dtype, tuple(spans)).record())
         containers.append({
             "path": artifact_path,
-            "format": "json" if artifact_path.endswith(".json") else "safetensors",
+            "format": artifact_path.rpartition(".")[2] if artifact_path.endswith((".json", ".gguf")) else "safetensors",
             "metadata": metadata,
         })
     if observed != identity_record["artifacts"]:

@@ -49,6 +49,7 @@ from store import (
     page_locations,
     read_training_page,
     stage_training_pages,
+    read_gguf_header,
     read_tensor,
 )
 
@@ -550,13 +551,7 @@ def _safe_artifact_path(value: object, object_id: str) -> str:
     lowered = value.lower()
     if any(lowered.endswith(suffix) for suffix in _UNSAFE_SUFFIXES):
         _reject("CONTAINMENT_REJECTED", object_id, "first-release compilation accepts data-only SafeTensors artifacts")
-    if lowered.endswith(".gguf"):
-        _reject(
-            "MODEL_UNSUPPORTED",
-            object_id,
-            "GGUF import is available, but the first compiled-preparation path requires SafeTensors",
-        )
-    if value not in _NATIVE_ASSETS and not lowered.endswith(".safetensors"):
+    if value not in _NATIVE_ASSETS and not lowered.endswith((".safetensors", ".gguf")):
         _reject("CONTAINMENT_REJECTED", object_id, "artifact type is outside the data-only compiler allowlist")
     return value
 
@@ -687,6 +682,15 @@ def _manifest(source: dict, descriptors: dict[str, int]) -> tuple[dict, list[dic
     texts = []
     tensors = []
     names = set()
+    ggufs = [artifact for artifact in source["artifacts"] if artifact["path"].endswith(".gguf")]
+    if ggufs:
+        # Q52: an Ollama model is one GGUF whose header carries its settings, tokenizer and template.
+        if len(source["artifacts"]) != 1:
+            _reject("METADATA_INSUFFICIENT", source["identity"], "a GGUF source must be exactly one model file")
+        header = read_gguf_header(descriptors[ggufs[0]["path"]], ggufs[0]["path"])
+        tensors = sorted(({"artifact_path": ggufs[0]["path"], **row} for row in header["tensors"]),
+                         key=lambda item: item["semantic_tensor_id"])
+        return _native_manifest(source, descriptors, tensors, header), tensors
     for artifact in source["artifacts"]:
         if artifact["path"].endswith(".json"):
             continue
@@ -3876,8 +3880,107 @@ def select_hardware_plan(
     )
 
 _NATIVE_VERSION = "native-v1"
-# Stored bytes per weight element; both widen exactly to the float32 the native dispatch computes in.
-_NATIVE_WEIGHT_BYTES = {"F32": 4, "BF16": 2}
+# Stored bytes per weight element; each widens exactly to the float32 the native dispatch computes in.
+_NATIVE_WEIGHT_BYTES = {"F32": 4, "BF16": 2, "F16": 2}
+# Q52/Q33: GGUF names for the source tensors the native graph names; model variation stays in this data.
+_GGUF_TENSOR_NAMES = {"model.embed_tokens.weight": "token_embd.weight", "model.norm.weight": "output_norm.weight",
+                      "lm_head.weight": "output.weight"}
+_GGUF_LAYER_NAMES = {
+    "input_layernorm": "attn_norm", "post_attention_layernorm": "ffn_norm",
+    "self_attn.q_proj": "attn_q", "self_attn.k_proj": "attn_k", "self_attn.v_proj": "attn_v",
+    "self_attn.o_proj": "attn_output", "self_attn.q_norm": "attn_q_norm", "self_attn.k_norm": "attn_k_norm",
+    "mlp.gate_proj": "ffn_gate", "mlp.up_proj": "ffn_up", "mlp.down_proj": "ffn_down",
+}
+# The converter that writes a llama GGUF interleaves each query and key head's rotary halves
+# (row i of a head moves to 2i, row i + d/2 to 2i + 1); the loader restores the source order exactly.
+_GGUF_ARCHITECTURES = {"llama": {"hidden_act": "silu", "rotary_rows": "interleaved"}}
+# tokenizer.ggml.pre names the source pre-tokenizer; the value is the equivalent tokenizer.json stage.
+_GGUF_PRETOKENIZERS = {
+    "smollm": {"type": "Sequence", "pretokenizers": [
+        {"type": "Digits", "individual_digits": True},
+        {"type": "ByteLevel", "add_prefix_space": False, "trim_offsets": True, "use_regex": True}]},
+}
+
+
+def _gguf_name(name: str) -> str:
+    match = re.fullmatch(r"model\.layers\.(\d+)\.(.+)\.(weight|bias)", name)
+    if match and match.group(2) in _GGUF_LAYER_NAMES:
+        return f"blk.{match.group(1)}.{_GGUF_LAYER_NAMES[match.group(2)]}.{match.group(3)}"
+    return _GGUF_TENSOR_NAMES.get(name, name)
+
+
+def _gguf_semantics(header: dict, object_id: str) -> dict:
+    """Q52/Q10: derive config.json, tokenizer.json and tokenizer_config.json documents from a GGUF header."""
+    metadata = header["metadata"]
+    architecture = metadata.get("general.architecture")
+    family = _GGUF_ARCHITECTURES.get(architecture)
+    if family is None:
+        _reject("MODEL_UNSUPPORTED", object_id, f"GGUF architecture {architecture!r} has no admitted native graph")
+    key = lambda name, default=None: metadata.get(f"{architecture}.{name}", default)
+    if key("expert_count", 0):
+        _reject("MODEL_UNSUPPORTED", object_id, "GGUF expert tensors have no admitted native mapping")
+    tokens, merges = metadata.get("tokenizer.ggml.tokens"), metadata.get("tokenizer.ggml.merges")
+    types = metadata.get("tokenizer.ggml.token_type")
+    pretokenizer = _GGUF_PRETOKENIZERS.get(metadata.get("tokenizer.ggml.pre"))
+    if (metadata.get("tokenizer.ggml.model") != "gpt2" or pretokenizer is None or not isinstance(tokens, list)
+            or not isinstance(merges, list) or not isinstance(types, list) or len(types) != len(tokens)):
+        _reject("METADATA_INSUFFICIENT", object_id, "GGUF tokenizer is not an admitted byte-level BPE vocabulary")
+    special = {name: metadata.get(f"tokenizer.ggml.{name}_token_id") for name in ("bos", "eos", "unknown", "padding")}
+    if any(type(value) is not int or not 0 <= value < len(tokens) for value in special.values()):
+        _reject("METADATA_INSUFFICIENT", object_id, "GGUF special token IDs are absent or outside the vocabulary")
+    heads, hidden = key("attention.head_count"), key("embedding_length")
+    head_dim = key("attention.key_length", hidden // heads if type(hidden) is int and type(heads) is int and heads else None)
+    if key("rope.dimension_count", head_dim) != head_dim:
+        _reject("UNSUPPORTED_OPERATOR", object_id, "GGUF declares partial rotary dimensions")
+    names = {row["semantic_tensor_id"] for row in header["tensors"]}
+
+    def decimal(value):
+        # GGUF stores float32; the source's decimal is the shortest text that rounds to the same float32.
+        if type(value) is not float:
+            return value
+        stored = struct.pack("<f", value)
+        return next(float(text) for text in (f"{value:.{digits}g}" for digits in range(1, 10))
+                    if struct.pack("<f", float(text)) == stored)
+
+    config = {
+        "architectures": [architecture], "hidden_size": hidden, "vocab_size": key("vocab_size", len(tokens)),
+        "num_hidden_layers": key("block_count"), "num_attention_heads": heads,
+        "num_key_value_heads": key("attention.head_count_kv", heads), "intermediate_size": key("feed_forward_length"),
+        "max_position_embeddings": key("context_length"), "head_dim": head_dim, "hidden_act": family["hidden_act"],
+        "rms_norm_eps": decimal(key("attention.layer_norm_rms_epsilon")), "rope_theta": decimal(key("rope.freq_base", 10000.0)),
+        "rope_scaling": key("rope.scaling.type"), "sliding_window": key("attention.sliding_window"),
+        "tie_word_embeddings": "output.weight" not in names,
+        "bos_token_id": special["bos"], "eos_token_id": special["eos"],
+    }
+    # Token type 3 is a control token and 4 a user-defined one; both are matched whole before BPE.
+    added = [{"id": index, "content": token, "single_word": False, "lstrip": False, "rstrip": False,
+              "normalized": False, "special": kind == 3}
+             for index, (token, kind) in enumerate(zip(tokens, types)) if kind in (3, 4)]
+    tokenizer = {
+        "version": "1.0", "truncation": None, "padding": None, "added_tokens": added, "normalizer": None,
+        "pre_tokenizer": pretokenizer, "post_processor": None,
+        "decoder": {"type": "ByteLevel", "add_prefix_space": True, "trim_offsets": True, "use_regex": True},
+        "model": {"type": "BPE", "dropout": None, "unk_token": None, "continuing_subword_prefix": None,
+                  "end_of_word_suffix": None, "fuse_unk": False, "byte_fallback": False, "ignore_merges": False,
+                  "vocab": {token: index for index, token in enumerate(tokens)},
+                  "merges": merges},
+    }
+    template = {"chat_template": metadata.get("tokenizer.chat_template"),
+                "add_bos_token": metadata.get("tokenizer.ggml.add_bos_token", False),
+                "bos_token": tokens[special["bos"]], "eos_token": tokens[special["eos"]],
+                "unk_token": tokens[special["unknown"]], "pad_token": tokens[special["padding"]]}
+    return {"config.json": config, "tokenizer.json": tokenizer, "tokenizer_config.json": template,
+            "rotary_rows": family["rotary_rows"], "version": header["version"]}
+
+
+def _native_assets(cartridge: str | Path, root_digest: str, artifacts: list[dict]) -> dict:
+    """Q10/Q52: the committed semantic documents of a native root, from its JSON assets or its GGUF header."""
+    ggufs = [item["path"] for item in artifacts if item["path"].endswith(".gguf")]
+    if ggufs:
+        return _gguf_semantics(read_gguf_header(read_tensor(cartridge, root_digest, "asset." + ggufs[0]), root_digest),
+                               root_digest)
+    return {name: _native_json(read_tensor(cartridge, root_digest, "asset." + name), root_digest)
+            for name in ("config.json", "tokenizer.json", "tokenizer_config.json")}
 _NATIVE_ASSETS = frozenset({
     "config.json", "model.safetensors.index.json", "tokenizer.json",
     "tokenizer_config.json", "preprocessor_config.json",
@@ -3896,8 +3999,11 @@ def _native_json(payload: bytes, object_id: str) -> dict:
     return result
 
 
-def _native_graph(config: dict, tensors: list[dict], processor: dict | None) -> dict:
-    """Q7/Q33/Q58: expand the admitted source topology and account for every weight."""
+def _native_graph(config: dict, tensors: list[dict], processor: dict | None, rotary_rows: str | None = None) -> dict:
+    """Q7/Q33/Q58: expand the admitted source topology and account for every weight.
+
+    rotary_rows names a GGUF source's query and key row order; its weights carry GGUF names.
+    """
     object_id = "native-graph"
     required = ("hidden_size", "vocab_size", "num_hidden_layers", "num_attention_heads",
                 "num_key_value_heads", "intermediate_size", "max_position_embeddings")
@@ -3923,9 +4029,10 @@ def _native_graph(config: dict, tensors: list[dict], processor: dict | None) -> 
     used = set()
 
     def weight(name: str, shape: list[int]) -> str:
+        name = _gguf_name(name) if rotary_rows else name
         row = inventory.get(name)
         if row is None or row["shape"] != shape or row["dtype"] not in _NATIVE_WEIGHT_BYTES:
-            _reject("UNSUPPORTED_OPERATOR", name, f"native source requires float32 or bfloat16 weight shape {shape}")
+            _reject("UNSUPPORTED_OPERATOR", name, f"native source requires float32, float16 or bfloat16 weight shape {shape}")
         used.add(name)
         return name
 
@@ -3970,7 +4077,7 @@ def _native_graph(config: dict, tensors: list[dict], processor: dict | None) -> 
         recipe = NATIVE_GRAPH_RECIPES["attention"] + NATIVE_GRAPH_RECIPES["sparse" if experts else "dense"]
         for name, operator, inputs, suffixes in recipe:
             weights = [weight(prefix + suffix, shapes[name]) for suffix in suffixes]
-            parameters = {}
+            parameters = {"rotary_rows": rotary_rows} if rotary_rows and name in ("q", "k") else {}
             if operator == "linear" and weights and weights[0][:-6] + "bias" in inventory:
                 weights.append(weight(weights[0][:-6] + "bias", [shapes[name][0]]))
             if operator == "norm":
@@ -4002,8 +4109,9 @@ def _native_graph(config: dict, tensors: list[dict], processor: dict | None) -> 
             "dispatch_digest": _digest(NATIVE_OPERATORS), "contributions": sorted(used)}
 
 
-def _native_manifest(source: dict, descriptors: dict[str, int], tensors: list[dict]) -> dict:
-    assets = {}
+def _native_manifest(source: dict, descriptors: dict[str, int], tensors: list[dict], header: dict | None = None) -> dict:
+    semantics = _gguf_semantics(header, source["identity"]) if header is not None else {}
+    assets = {name: semantics[name] for name in ("config.json", "tokenizer.json", "tokenizer_config.json") if semantics}
     for artifact in source["artifacts"]:
         if not artifact["path"].endswith(".json"):
             continue
@@ -4032,13 +4140,15 @@ def _native_manifest(source: dict, descriptors: dict[str, int], tensors: list[di
     if index is not None and index.get("metadata", {}).get("total_size") not in (
             None, sum(math.prod(row["shape"]) * _NATIVE_WEIGHT_BYTES.get(row["dtype"], 4) for row in tensors)):
         _reject("METADATA_INSUFFICIENT", source["identity"], "shard index total_size differs from the tensor bytes")
-    graph = _native_graph(config, tensors, assets.get("preprocessor_config.json"))
+    graph = _native_graph(config, tensors, assets.get("preprocessor_config.json"), semantics.get("rotary_rows"))
     architecture = config.get("architectures")
     if not isinstance(architecture, list) or not architecture or any(not isinstance(name, str) or not name for name in architecture):
         _reject("METADATA_INSUFFICIENT", source["identity"], "source architecture descriptors are absent")
     digests = {row["path"]: row["digest"] for row in source["artifacts"]}
+    # A GGUF source's semantic documents are derived, so their identity is the digest of each document.
+    digests.update({name: _digest(document) for name, document in assets.items() if semantics})
     model = {"architecture": ",".join(architecture), "config": config,
-             "format_versions": [["safetensors", "1"], ["json", "1"]],
+             "format_versions": [["gguf", semantics["version"]]] if semantics else [["safetensors", "1"], ["json", "1"]],
              "precision_scheme": "+".join(sorted({row["dtype"].lower() for row in tensors})),
              "tokenizer_digest": digests["tokenizer.json"], "template_digest": digests["tokenizer_config.json"],
              "processor_digest": digests.get("preprocessor_config.json", _digest({}))}
@@ -4229,7 +4339,9 @@ def verify_native_bundle(cartridge: str | Path, root_digest: str,
     retained_maps = [item for item in root["tensor_maps"] if not item["semantic_tensor_id"].startswith("state.")]
     if retained_maps != source_maps:
         _reject("ROOT_INVALID", root_digest, "native executable maps differ from verified source contributions")
-    assets = {}
+    gguf = any(item["path"].endswith(".gguf") for item in executable_material["artifacts"])
+    semantics = _native_assets(cartridge, root_digest, executable_material["artifacts"]) if gguf else {}
+    assets = {name: semantics[name] for name in ("config.json", "tokenizer.json", "tokenizer_config.json") if gguf}
     for item in executable_material["artifacts"]:
         if item["path"].endswith(".json"):
             payload = read_tensor(cartridge, root_digest, "asset." + item["path"])
@@ -4241,7 +4353,7 @@ def verify_native_bundle(cartridge: str | Path, root_digest: str,
     tensors = [item for item in root["tensor_maps"] if not item["semantic_tensor_id"].startswith(("asset.", "state."))]
     if not {"config.json", "tokenizer.json", "tokenizer_config.json"} <= set(assets):
         _reject("ROOT_INVALID", root_digest, "native executable lacks required committed semantic assets")
-    graph = _native_graph(assets["config.json"], tensors, assets.get("preprocessor_config.json"))
+    graph = _native_graph(assets["config.json"], tensors, assets.get("preprocessor_config.json"), semantics.get("rotary_rows"))
     if graph != bundle["graph"]:
         _reject("ROOT_INVALID", root_digest, "native graph differs from the complete committed source topology")
     return graph
@@ -4258,7 +4370,8 @@ def render_native_input(cartridge: str | Path, root_digest: str, messages: list[
         _reject("INVALID_REQUEST", root_digest, f"conversation is not plain canonical data: {error}")
     if len(encoded) > 65536:
         _reject("CAPABILITY_MISMATCH", root_digest, "conversation exceeds its 64 KiB contained-rendering bound")
-    configuration = _native_json(read_tensor(cartridge, root_digest, "asset.tokenizer_config.json"), root_digest)
+    assets = _native_assets(cartridge, root_digest, load_root(cartridge, root_digest)["provenance"]["identity_material"]["artifacts"])
+    configuration = assets["tokenizer_config.json"]
     template = _native_template(configuration.get("chat_template"))
     context = {key: value if isinstance(value, str) else value["content"] for key, value in configuration.items()
                if key.endswith("_token") and (isinstance(value, str) or (isinstance(value, dict) and isinstance(value.get("content"), str)))}
@@ -4275,9 +4388,9 @@ def render_native_input(cartridge: str | Path, root_digest: str, messages: list[
     except Exception as error:
         _reject("CAPABILITY_MISMATCH", root_digest, f"source template cannot render this conversation: {error}")
     rendered = "".join(parts)
-    tokenizer = _native_tokenizer(_native_json(read_tensor(cartridge, root_digest, "asset.tokenizer.json"), root_digest))
+    tokenizer = _native_tokenizer(assets["tokenizer.json"])
     # Q10: the source's declared end-of-sequence token ends an answer.
-    declared = _native_json(read_tensor(cartridge, root_digest, "asset.config.json"), root_digest).get("eos_token_id")
+    declared = assets["config.json"].get("eos_token_id")
     return {"rendered": rendered, "token_ids": tokenizer.encode(rendered, add_special_tokens=False).ids,
             "input_digest": digest_bytes(encoded),
             "stop_tokens": sorted(token for token in (declared if isinstance(declared, list) else [declared]) if type(token) is int)}
@@ -4285,7 +4398,8 @@ def render_native_input(cartridge: str | Path, root_digest: str, messages: list[
 
 def native_decoder(cartridge: str | Path, root_digest: str):
     """Q10/Q63: one verified tokenizer read decodes every token of an operation on this root."""
-    tokenizer = _native_tokenizer(_native_json(read_tensor(cartridge, root_digest, "asset.tokenizer.json"), root_digest))
+    artifacts = load_root(cartridge, root_digest)["provenance"]["identity_material"]["artifacts"]
+    tokenizer = _native_tokenizer(_native_assets(cartridge, root_digest, artifacts)["tokenizer.json"])
     return lambda tokens: tokenizer.decode(tokens, skip_special_tokens=False)
 
 
