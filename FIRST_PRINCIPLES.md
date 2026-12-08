@@ -612,3 +612,32 @@ Restoration evidence and the replaced documents: /Volumes/LaCie/drewwiberg-lacie
   and confirmed works across six themes, a mathematical method section, results, discussion, and
   a chosen publication venue. The Stage 4 test and plan were rewritten to require this. AGENTS.md
   now says every model comes from Ollama. No stage evidence changed; Stage 1 is still open.
+- 2026-12-08 Stage 1 passed. Training on the drive now changes the model. Choices made and why:
+  (1) Model: Ollama `smollm:135m-instruct-v0.2-fp16` (confirmed on ollama.com; GGUF blob
+  `sha256:8d4e7ddd...0024`, F16). Preparation now reads GGUF directly: tensor names are mapped,
+  the llama.cpp Q/K row interleave is undone exactly, F16 widens like BF16, and config, tokenizer
+  and chat template come from the GGUF metadata. Restored weights match the Hugging Face BF16
+  release bit-for-bit in over 99.995% of values (largest difference 3e-8), and the derived
+  tokenizer encodes identically. Before training it answered "The capital of France is Paris...".
+  (2) Dataset: `data/databricks-dolly-15k.jsonl` is no longer at the head of
+  `databrickslabs/dolly` (it moved to Hugging Face), so the file was taken from GitHub commit
+  `2305eb7f2f4b3beb2379f34c6addf335b46c4b43`, which still has it: 15,013 records, SHA-256
+  `e442d96b...6e58`, CC BY-SA 3.0. Split seed 20261206; 50 held-out examples; examples longer than
+  384 tokens skipped. (3) Settings, chosen from an in-memory probe in which the old setting
+  (one rank-2 adapter, lr 0.05) barely moved the loss: rank-8 LoRA on the `ffn_down` weights of
+  layers 26 to 29, scale 1.0, learning rate 1.0, one epoch, factors `a ~ N(0, 1/sqrt(cols))` and
+  `b = 0`. (4) 250 training examples rather than the 1,000 first planned: one update measured
+  2.5 to 3.3 s on the drive, so two full 1,000-example runs would have taken about six hours;
+  250 examples (35,152 tokens, 18,411 response tokens) is 1,000 updates per run.
+  (5) Background jobs started from a non-interactive shell ignore SIGINT, so the helper restores
+  Python's default SIGINT handler before training; the interrupt is a real SIGINT.
+  (6) The internal-disk scan skips `~/Library/CloudStorage` (cloud placeholders took over 30
+  minutes to walk) and classifies every large file it finds; none were model or training data.
+  Measured: held-out mean loss 2.98607 before and 2.41521 after; 50 of 50 held-out examples
+  improved; paired bootstrap (seed 20261206, 10,000 trials) 95% upper bound of the change -0.4674;
+  all 5 test answers changed. Unbroken run: 1,000 updates in 3,283 s, 589,426,688 bytes written
+  to the drive, prepare 1.48 s. Interrupted run: SIGINT after 502 checkpointed updates (exit 130),
+  resumed to the end (exit 0, 880 s, 40,960 new bytes because finished pages deduplicated); both
+  runs end with adapter digest `sha256:1af2024b...00aa` and the same trained root
+  `blake3:412768e6...f461` (identity `blake3:17c8c481...dbda`). No model-sized file appeared on
+  the internal disk. Full suite: 337 passed, 3 skipped. Evidence: `evidence/stage1/result.json`.

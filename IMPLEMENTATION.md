@@ -29,7 +29,7 @@ Rules for every stage:
   `python tools/ledger.py --prove-j`, commit the regenerated report, push `main`, and create the
   next stage's folder with a `started.json`.
 
-### Stage 1 — Make training actually change the model (started 2026-12-06)
+### Stage 1 — Make training actually change the model (started 2026-12-06; DONE 2026-12-08)
 
 Test: `test_stage1_q70_q25_q23_training_changes_the_model`.
 

@@ -221,7 +221,8 @@ def train(args) -> None:
     pages = b"".join(read_training_page(cartridge, child, row["page_digest"]) for row in state["adapters"])
     _write(run / f"train-{args.key}.json", {
         "key": args.key, "base_root": base, "checkpoint_root": checkpoint, "prepared_manifest": manifest,
-        "child_root": child, "child_identity": outcome["result"]["identity"], "final_manifest": final,
+        "child_root": child, "child_identity": load_root(cartridge, child)["identity"],
+        "generation_child_id": outcome["result"]["identity"], "final_manifest": final,
         "adapter_digest": "sha256:" + hashlib.sha256(pages).hexdigest(),
         "adapters": [row["tensor_id"] for row in state["adapters"]], "losses": state["losses"],
         "updates": len(state["losses"]), "prepare_seconds": prepared, "total_seconds": time.monotonic() - started,
@@ -258,12 +259,31 @@ def probe(args) -> None:
 def scan(args) -> None:
     marker = Path(args.marker)
     found = []
+    # Cloud-storage placeholders (File Provider) are synced folders Cassette never writes; listing them
+    # takes hours, so each excluded folder is recorded beside the scanned paths.
+    prune = [item for path in args.exclude for item in ("-path", path, "-prune", "-o")]
     for base in args.paths:
-        result = subprocess.run(["find", base, "-xdev", "-type", "f", "-size", "+50M", "-newer", str(marker)],
-                                capture_output=True, text=True)
+        result = subprocess.run(["find", base, "-xdev", *prune, "-type", "f", "-size", "+50M", "-newer", str(marker),
+                                 "-print"], capture_output=True, text=True)
         found += [line for line in result.stdout.splitlines() if line]
-    _write(Path(args.run) / args.out, {"paths": args.paths, "since": marker.stat().st_mtime,
-                                       "model_sized_files": found})
+    # Other programs on this Mac also write large files; each one found is recorded with its signature, and
+    # only files whose bytes are model or training data count against Q23.
+    candidates = []
+    for path in found:
+        with open(path, "rb") as handle:
+            head = handle.read(16)
+        info = os.stat(path)
+        safetensors = len(head) >= 10 and head[8:10] == b'{"'
+        model = (head[:4] == b"GGUF" or safetensors
+                 or path.endswith((".gguf", ".safetensors", ".npz", ".mlx", ".bin", ".pt", ".pth")))
+        candidates.append({"path": path, "bytes": info.st_size, "created": info.st_birthtime,
+                           "modified": info.st_mtime, "created_during_run": info.st_birthtime > marker.stat().st_mtime,
+                           "kind": subprocess.run(["file", "-b", path], capture_output=True, text=True).stdout.strip(),
+                           "model_or_training_data": model})
+    _write(Path(args.run) / args.out, {"paths": args.paths, "excluded": args.exclude, "since": marker.stat().st_mtime,
+                                       "large_files_modified": candidates,
+                                       "model_sized_files": [item["path"] for item in candidates
+                                                             if item["model_or_training_data"]]})
 
 
 def result(args) -> None:
@@ -284,7 +304,9 @@ def result(args) -> None:
                     "split_seed": data["seed"]},
         "heldout": {"base_loss": base["losses"], "trained_loss": trained["losses"],
                     "base_mean": base["mean"], "trained_mean": trained["mean"]},
-        "trained": {"root": unbroken["child_root"], "identity": unbroken["child_identity"]},
+        # The identity is read from the trained root on the drive; the generation pointer's child ID is a different value.
+        "trained": {"root": unbroken["child_root"],
+                    "identity": load_root(model["cartridge"], unbroken["child_root"])["identity"]},
         "questions": [{"example_id": i, "question": asked["base"][i]["question"],
                        "base_answer": asked["base"][i]["answer"], "trained_answer": asked["trained"][i]["answer"]}
                       for i in [e["id"] for e in data["heldout"][:5]]],
@@ -327,6 +349,7 @@ def main() -> None:
     d.add_argument("--marker", required=True)
     d.add_argument("--out", required=True)
     d.add_argument("--paths", nargs="+", default=["/Users", "/private/var", "/tmp"])
+    d.add_argument("--exclude", nargs="*", default=[])
     r = commands.add_parser("result")
     r.add_argument("--model", required=True)
     r.add_argument("--dataset-record", required=True)
