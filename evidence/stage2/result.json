@@ -1,0 +1,131 @@
+{
+ "release": {
+  "tag": "v0.1.0",
+  "commit": "73ef6f4921721c79404f6aa8976970efbfb540a6"
+ },
+ "walkthrough": {
+  "tester": "fresh Claude agent (general-purpose subagent) with no Cassette history, given only the GitHub README",
+  "tester_not_involved": true,
+  "clean_mac": true,
+  "environment": "empty HOME on the LaCie, PATH of system folders only, uv 0.13.13 and Python 3.13.18 installed from scratch, fresh git clone of main at d86ea1a, new blank 20 GB APFS disk image CassetteTest; replug = eject and reattach of that image",
+  "machine": "MacBook Air M4 (Mac16,13), 24 GB",
+  "macos_build": "macOS 27.0.1 (26A434)",
+  "steps": [
+   {
+    "step": "curl -LsSf https://astral.sh/uv/install.sh | sh",
+    "result": "PASS",
+    "seconds": 1.0,
+    "note": "installed uv 0.13.13 to ~/.local/bin"
+   },
+   {
+    "step": "git clone https://github.com/recluse-studio/cassette.git",
+    "result": "PASS",
+    "seconds": 9.0,
+    "note": "cloned 482 files, HEAD d86ea1a"
+   },
+   {
+    "step": "cd cassette",
+    "result": "PASS",
+    "seconds": 0.0,
+    "note": "ok"
+   },
+   {
+    "step": "uv sync --frozen",
+    "result": "PASS",
+    "seconds": 21.0,
+    "note": "installed 28 packages incl. mlx 0.31.0; uv fetched Python 3.13"
+   },
+   {
+    "step": "source .venv/bin/activate",
+    "result": "PASS",
+    "seconds": 0.0,
+    "note": "cassette on PATH, Python 3.13.18"
+   },
+   {
+    "step": "cassette connect --source ollama --public",
+    "result": "PASS",
+    "seconds": 6.0,
+    "note": "SUCCEEDED; operation_id op-d3fc0eb8b31e... used as CONNECTION_ID"
+   },
+   {
+    "step": "cassette select-model --connection CONNECTION_ID --model smollm:135m-instruct-v0.2-fp16",
+    "result": "PASS",
+    "seconds": 3.0,
+    "note": "SUCCEEDED; operation_id op-d6d67928a12a... used as MODEL_ID; GGUF 270,886,336 bytes"
+   },
+   {
+    "step": "cassette drives",
+    "result": "PASS",
+    "seconds": 2.0,
+    "note": "listed 5 APFS volumes; CassetteTest volume_uuid 28a56ef4-135e-4df6-82cc-de5a00de94e8"
+   },
+   {
+    "step": "cassette select-drive --volume VOLUME_UUID",
+    "result": "PASS",
+    "seconds": 2.0,
+    "note": "SUCCEEDED; operation_id op-0f5b45f2e294... used as DRIVE_ID"
+   },
+   {
+    "step": "cassette go --source-selection MODEL_ID --drive-selection DRIVE_ID --key my-download (first)",
+    "result": "PASS",
+    "seconds": 8.0,
+    "note": "documented pause: state PAUSED, exit 2; DOWNLOAD_ID op-f81f8e38200f..."
+   },
+   {
+    "step": "cassette watch-remount DOWNLOAD_ID (+ eject/re-attach CassetteTest)",
+    "result": "PASS",
+    "seconds": 5.0,
+    "note": "SUCCEEDED after eject+attach; operation_id op-486ff901191e... (note: eject issued ~immediately, not after 10 s; still detected)"
+   },
+   {
+    "step": "cassette go --source-selection MODEL_ID --drive-selection DRIVE_ID --key my-download (second)",
+    "result": "PASS",
+    "seconds": 373.0,
+    "note": "SUCCEEDED; Download verified: 270898452 bytes; all file digests match"
+   },
+   {
+    "step": "cassette prepare --source-selection MODEL_ID --drive-selection DRIVE_ID --acquisition DOWNLOAD_ID",
+    "result": "PASS",
+    "seconds": 42.0,
+    "note": "SUCCEEDED; generation 1 published on drive"
+   },
+   {
+    "step": "cassette ask --drive-selection DRIVE_ID --prompt \"What is the capital of France?\"",
+    "result": "PASS",
+    "seconds": 42.0,
+    "note": "SUCCEEDED; answer: The capital of France is Paris, ... (finish_reason length)"
+   },
+   {
+    "step": "curl -fL -o /Volumes/MyDrive/dolly.jsonl https://raw.githubusercontent.com/databrickslabs/dolly/2305eb7.../databricks-dolly-15k.jsonl",
+    "result": "PASS",
+    "seconds": 1.0,
+    "note": "downloaded 13,216,570 bytes to /Volumes/CassetteTest/dolly.jsonl"
+   },
+   {
+    "step": "cassette train --drive-selection DRIVE_ID --dataset /Volumes/MyDrive/dolly.jsonl --examples 25 --key my-training",
+    "result": "PASS",
+    "seconds": 349.0,
+    "note": "SUCCEEDED; operation_id op-90ea4fe54dba...; no loss figures printed; took ~6 min (README says ~15)"
+   },
+   {
+    "step": "cassette serve --drive-selection DRIVE_ID --client ollama --port 11500 --name smollm-trained",
+    "result": "PASS",
+    "seconds": 2.0,
+    "note": "printed {\"listening\": \"http://127.0.0.1:11500\", \"client\": \"ollama\", \"model\": \"smollm-trained\"}"
+   },
+   {
+    "step": "OLLAMA_HOST=127.0.0.1:11500 ollama run smollm-trained \"What is the capital of France?\"",
+    "result": "PASS",
+    "seconds": 69.0,
+    "note": "exit 0; answer: The capital of France is Paris, which is the largest city in France ..."
+   }
+  ],
+  "total_seconds": 935.0,
+  "issues_fixed": [
+   "go now prints the watch-remount command and the --key to rerun with (found in the author's own run before the walkthrough)",
+   "default learning rate lowered from 1.0 to 0.3 after a 25-example run diverged (found before the walkthrough)",
+   "README after the walkthrough: IDs named as the operation_id field, first go's exit code 2 stated, training time corrected to the measured six minutes, ollama program requirement stated, note that a 25-example run changes answers only a little"
+  ],
+  "evidence_folder": "/Volumes/LaCie/drewwiberg-lacie/codex-runtime/cassette-stage2/walkthrough"
+ }
+}
