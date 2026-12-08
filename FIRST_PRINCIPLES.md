@@ -641,3 +641,20 @@ Restoration evidence and the replaced documents: /Volumes/LaCie/drewwiberg-lacie
   runs end with adapter digest `sha256:1af2024b...00aa` and the same trained root
   `blake3:412768e6...f461` (identity `blake3:17c8c481...dbda`). No model-sized file appeared on
   the internal disk. Full suite: 337 passed, 3 skipped. Evidence: `evidence/stage1/result.json`.
+- 2026-12-08 Stage 2 decisions. (1) `cassette train` (cli.py) calls a new thin `broker.train_selected`,
+  which reuses render_native_input, prepare_native_training and train_native; the same `--key`
+  resumes because preparation is deterministic (the two Stage 1 runs prepared the same checkpoint
+  `blake3:1bf5ccfa...`). Its admission profile is the 14 November LaCie cartridge measurement, with
+  the per-update bound raised to 4 s from the 2.5 to 3.3 s observed in Stage 1. (2) The default
+  learning rate is 0.3, not Stage 1's 1.0: a CLI smoke run on a different 25 examples diverged at
+  1.0 (training loss 2.2, then 10.6, 54.7, 60.9; the model answered " and and and"). The same 25
+  examples in memory: lr 1.0 held-out 2.668 to 82.6; 0.5 to 2.352; 0.3 to 2.407; 0.2 to 2.425. 0.3 is
+  a third of the diverging rate. The CLI rerun at 0.3: 100 updates, worst loss 4.46, 428.5 s, and the
+  model still answers "The capital of France is Paris...". Stage 1's numbers stand; the README says
+  which rate they used. (3) `go` now prints the watch-remount command and the key to reuse when it
+  pauses; without `--key` a stranger could not resume. (4) The walkthrough runs in a clean
+  environment rather than a new macOS account: Drew does not allow being given test work, and a new
+  account needs his password. Clean means an empty HOME, a PATH of system folders only, uv and its
+  Python installed from scratch, a fresh clone from GitHub, and a new blank 20 GB APFS disk image
+  `CassetteTest`; "unplug and replug" is an eject and reattach of that image. The tester is a fresh
+  agent with no Cassette history.

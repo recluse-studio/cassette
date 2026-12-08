@@ -15,7 +15,7 @@ What I measured on a MacBook Air (M4, 24 GB) with a LaCie USB-C drive:
 - Nothing model-sized was written to the internal disk.
 
 It is one Python process on MLX. It is tested only on small models and only with Ollama; the README
-lists what is not included. The quick start takes about twenty minutes from a clean Mac account,
-including ten minutes of training.
+lists what is not included. The quick start took about sixteen minutes in a clean environment,
+including six minutes of training.
 
 Apache-2.0. Issues and reproductions welcome.

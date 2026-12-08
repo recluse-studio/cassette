@@ -5,7 +5,8 @@ Mac, runs it from that drive, fine-tunes it where it sits on the drive, and serv
 Ollama app. Nothing model-sized is written to the Mac's internal disk. It is one Python 3.13
 process on MLX and the Python standard library.
 
-Version 0.1.0. Apache-2.0.
+Version 0.1.0. Apache-2.0. A 25-example run changes the model only a little, so its answers can
+start the same as before training; the measured 250-example run is below.
 
 ## What works
 
@@ -44,8 +45,8 @@ record is `evidence/stage1/result.json`.
 
 You need an Apple Silicon Mac, [uv](https://docs.astral.sh/uv/), git, the
 [Ollama app](https://ollama.com/download), and an external drive formatted as APFS with about
-1 GB free. Each `cassette` command prints one JSON line; copy the `operation_id` from it where a
-later step asks for it. Replace `MyDrive` with your drive's name as it appears under `/Volumes`.
+1 GB free. Each `cassette` command prints one JSON line. Every ID below (connection, model, drive,
+download) is the `operation_id` field of the line the named command printed. Replace `MyDrive` with your drive's name as it appears under `/Volumes`.
 
 Install. If you do not have uv yet, install it first with
 `curl -LsSf https://astral.sh/uv/install.sh | sh` and open a new Terminal window.
@@ -73,7 +74,7 @@ cassette drives
 cassette select-drive --volume VOLUME_UUID
 ```
 
-Download. The first `go` checks the drive and pauses, printing the download ID. Run
+Download. The first `go` checks the drive and pauses with exit code 2, printing the download ID. Run
 `watch-remount` with that ID, then unplug the drive and plug it back in. When `watch-remount`
 finishes, run the same `go` again with the same key. It downloads about 271 MB to the drive and
 checks every byte.
@@ -92,7 +93,8 @@ cassette ask --drive-selection DRIVE_ID --prompt "What is the capital of France?
 ```
 
 Train. Download the Dolly 15k instruction set (CC BY-SA 3.0) from GitHub to the drive, then
-fine-tune on 25 examples. This takes about fifteen minutes; `--examples 250` takes about an hour.
+fine-tune on 25 examples. This took about six minutes on a MacBook Air M4; `--examples 250` takes
+about an hour.
 The default learning rate is 0.3. The measured run above used 1.0, but 1.0 diverged on another
 set of 25 examples, so the default is lower. If training is interrupted, run the same command with
 the same key to resume.
@@ -103,7 +105,7 @@ cassette train --drive-selection DRIVE_ID --dataset /Volumes/MyDrive/dolly.jsonl
 ```
 
 Serve the trained model to Ollama. Leave `serve` running, and in a second Terminal window point
-Ollama at it:
+the `ollama` program at it (the Ollama app must be installed):
 
 ```bash
 cassette serve --drive-selection DRIVE_ID --client ollama --port 11500 --name smollm-trained

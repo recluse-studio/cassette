@@ -20,8 +20,8 @@ schema = ["*.json", "campaign/*.json"]
 
 [project]
 name = "cassette"
-version = "0.0.1"
-description = "Frontier-class models on consumer Apple hardware from an external drive-resident cartridge."
+version = "0.1.0"
+description = "Download, run, fine-tune and serve a small language model from an external drive on an Apple Silicon Mac."
 license = { text = "Apache-2.0" }
 # Product interpreter pin (macOS runners). env:any steps are additionally exercised on the
 # sandbox interpreter (3.10); this pin is confirmed or revised, with recorded cause, at the

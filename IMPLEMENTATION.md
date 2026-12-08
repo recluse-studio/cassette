@@ -67,8 +67,10 @@ Test: `test_stage2_q52_q80_release_is_reproducible`.
    three decimals), `## What is not included` (Codex, OpenClaw,
    Hermes and custom clients, Tinker, and the spinning-disk save times), and `## Quick start`
    (install, `cassette go`, `cassette prepare`, `cassette train`, `cassette serve --client ollama`).
-3. Make a new macOS user account on the Air with nothing from Cassette in it. A person, or a fresh
-   agent session that has not worked on Cassette, follows the quick start there word for word.
+3. Make a clean environment on the Air with nothing from Cassette in it (amended 2026-12-08: an empty
+   home folder, a fresh clone, uv installed from scratch and a new blank drive volume, because a new
+   macOS account needs Drew's password and Drew is not to be given test work). A fresh
+   agent session that has not worked on Cassette follows the quick start there word for word.
    Fix anything they get stuck on and repeat until every step passes. Record each step.
 4. Set the version in `pyproject.toml` to `0.1.0`, tag `v0.1.0`, and push the tag.
 5. Write the announcement in `docs/release/announcement.md`. Drew posts it. Record the link.
