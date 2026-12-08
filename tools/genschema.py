@@ -2224,6 +2224,13 @@ CONTRACTS: dict[str, dict] = {
                     "composition": record("Deterministic source byte preparation", "Q6/Q60", {
                         "acquisition_operation_id": identifier(), "recipe": ref("source_byte_recipe"),
                     }),
+                    "training": record("Adapter fine-tuning on a selected drive", "Q21/Q25/Q70", {
+                        "drive_selection_id": identifier(), "dataset": bounded_text(),
+                        "examples": integer(minimum=1, maximum=1048576), "max_tokens": integer(minimum=1, maximum=1048576),
+                        "layers": integer(minimum=1, maximum=4096), "rank": integer(minimum=1, maximum=4096),
+                        "learning_rate": number(), "epochs": integer(minimum=1, maximum=1048576),
+                        "seed": {"type": "integer", "minimum": 0, "maximum": 2**32 - 1},
+                    }),
                     "checkpoint_root": blake3_digest(),
                     "manifest_digest": blake3_digest(),
                     "messages": array(bounded_json_object(), minimum=1, maximum=64),
@@ -2243,7 +2250,7 @@ CONTRACTS: dict[str, dict] = {
                     ),
                 },
                 optional=(
-                    "checkpoint_root", "manifest_digest", "source", "discovery", "connection", "selection", "drive", "acquisition", "composition", "context_ref", "reconnect_confirmed", "negotiation_id", "tier", "delta_digest",
+                    "checkpoint_root", "manifest_digest", "source", "discovery", "connection", "selection", "drive", "acquisition", "composition", "training", "context_ref", "reconnect_confirmed", "negotiation_id", "tier", "delta_digest",
                     "reachability_digest", "target_schema",
                     "messages", "tools", "seed", "temperature", "max_tokens", "pixels",
                 ),

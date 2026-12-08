@@ -17,6 +17,7 @@ import math
 import json
 import os
 from pathlib import Path
+import random
 import re
 import _ssl
 import sys
@@ -94,7 +95,8 @@ from store import (
     pause_capacity_claim,
     verify_root_content,
 )
-from trainer import (adapter_merge_material, advance_native_training, native_training_inputs, native_training_state, native_training_context)
+from trainer import (TrainingResourceProfile, adapter_merge_material, advance_native_training, native_training_inputs,
+                     native_training_state, native_training_context, prepare_native_training)
 
 PROTOCOL_VERSION = "1"
 PREPARE_OPERATION = "prepare"
@@ -117,6 +119,16 @@ _OPERATION_ID = re.compile(r"op-[0-9a-f]{64}")
 _DIGEST = re.compile(r"blake3:[0-9a-f]{64}")
 _SOURCE_DIGEST = re.compile(r"(?:blake3|sha256):[0-9a-f]{64}|git-sha1:[0-9a-f]{40}")
 _MAX_RECORD_BYTES = 4 * 1024 * 1024
+# Q74 admission record for `cassette train`: the LaCie Rugged USB-C cartridge rates measured on 14 November 2026
+# (216 cells, 0 errors) and the per-update time observed in Stage 1 (2.5 to 3.3 s), bounded at 4 s.
+_TRAINING_DRIVE_CLASS = {
+    'profile_evidence_digest': digest_bytes(b'lacie-cassette-cartridge-20261114-sha256:9c05858e35543979'),
+    'sustained_read_bytes_per_second': 24 << 20, 'sustained_write_bytes_per_second': 4 << 20,
+    'minimum_sustained_read_bytes_per_second': 16 << 20, 'minimum_sustained_write_bytes_per_second': 2 << 20,
+    'write_amplification_p95_numerator': 2, 'write_amplification_p95_denominator': 1,
+    'declared_endurance_bytes': 500 << 30, 'lifetime_written_bytes': 1 << 30,
+    'predicted_thermal_duty_ppm': 400_000, 'maximum_thermal_duty_ppm': 800_000, 'maximum_write_duty_ppm': 800_000,
+    'external_power': True, 'job_limit_seconds': 48 * 3600, 'compute_nanoseconds_per_update_p95': 4_000_000_000}
 _MAX_TEXT = 512
 _MAX_CAPABILITY_ITEMS = 64
 _MAX_NEGOTIATIONS = 1024
@@ -2121,6 +2133,71 @@ class CanonicalBroker:
             _reject('OPERATION_NOT_FOUND', 'run', 'no prepared model is published on the selected drive')
         request = {**request, 'target': load_root(cartridge, pin.root_digest)['identity'], 'arguments': arguments}
         return await self.generate_native(request, cartridge, memory_profile(), owner)
+
+    async def train_selected(self, request: dict) -> dict:
+        """Q21/Q25/Q70: fine-tune the model published on a selected drive from an instruction file on that drive.
+
+        Each line of the file is one JSON record with instruction, optional context, and response. The same
+        idempotency key resumes an interrupted run: preparation is deterministic, so it names the same checkpoint.
+        """
+        arguments = request.get('arguments', {})
+        if request.get('operation') != 'train' or set(arguments) != {'training'}:
+            _reject('INVALID_REQUEST', 'train', 'train requires its recorded drive selection and dataset')
+        args = arguments['training']
+        operation_id = self.operation_id(request)
+        if self._path(operation_id).exists() and self._load(operation_id)['state'] in _TERMINAL_STATES:
+            return self._operation(self._load(operation_id))
+        cartridge, owner = await self._selected_cartridge(args['drive_selection_id'], operation_id)
+        pin = await asyncio.to_thread(pin_generation, cartridge)
+        if pin is None:
+            _reject('OPERATION_NOT_FOUND', operation_id, 'no prepared model is published on the selected drive')
+        base = pin.root_digest
+        lines = Path(args['dataset']).read_text(encoding='utf-8').splitlines()
+        rng = random.Random(args['seed'])
+        rng.shuffle(lines)
+        sequences = []
+        for line in lines:
+            example = json.loads(line)
+            question = example['instruction'].strip()
+            if example.get('context', '').strip():
+                question += '\n\n' + example['context'].strip()
+            turns = [{'role': 'user', 'content': question}]
+            prompt = render_native_input(cartridge, base, turns, [])['token_ids']
+            full = render_native_input(cartridge, base, turns + [
+                {'role': 'assistant', 'content': example['response'].strip()}], [])['token_ids']
+            if full[:len(prompt)] == prompt and len(full) <= args['max_tokens']:
+                sequences.append({'tokens': full, 'mask': [0] * len(prompt) + [1] * (len(full) - len(prompt))})
+            if len(sequences) == args['examples']:
+                break
+        if len(sequences) < args['examples']:
+            _reject('INVALID_REQUEST', operation_id, f"the dataset has only {len(sequences)} usable examples")
+        profile = memory_profile()
+        runtime = NativeTransformer(cartridge, base, profile, operation_id, digest_bytes(operation_id.encode()),
+                                    purpose='EXACT_SOURCE_TRAINING', horizon=max(len(s['tokens']) for s in sequences))
+        names = {node['id']: node['weights'][0] for node in runtime.graph['nodes'] if node['weights']}
+        layers = sorted({int(node.split('.')[1]) for node in names if node.startswith('layer.')})
+        adapters = {}
+        for name in sorted(names[f'layer.{layer}.down'] for layer in layers[-args['layers']:]):
+            rows, columns = runtime.maps[name]['shape']
+            adapters[name] = {'a': [[rng.gauss(0.0, 1.0 / math.sqrt(columns)) for _ in range(columns)]
+                                    for _ in range(args['rank'])], 'b': [[0.0] * args['rank'] for _ in range(rows)],
+                              'scale': 1.0}
+        window = max(len(a['a']) * (len(a['a'][0]) + len(a['b'])) * 4 for a in adapters.values())
+        peak = runtime.declared_peak_bytes * 4 + window * 3
+        del runtime
+        checkpoint, manifest = await asyncio.to_thread(
+            prepare_native_training, cartridge, base, 'ADAPTER_SFT', adapters,
+            [canonical_bytes({'sequence': s}) for s in sequences], epochs=args['epochs'],
+            learning_rate=args['learning_rate'], precision='FP32', seed=args['seed'], window_limit_bytes=4 * 1024 * 1024,
+            reference_root=None, beta=0.1, capacity_controller=owner, memory_peak_bytes=peak,
+            resource_profile=TrainingResourceProfile(physical_memory_bytes=profile['physical_bytes'],
+                recommended_max_working_set_bytes=profile['recommended_max_working_set_bytes'],
+                executor_memory_bytes=profile['execution_bytes'], other_memory_bytes=profile['other_observed_bytes'],
+                **_TRAINING_DRIVE_CLASS))
+        request = {'protocol_version': PROTOCOL_VERSION, 'operation': 'train', 'idempotency_key': request['idempotency_key'],
+                   'target': load_root(cartridge, base)['identity'],
+                   'arguments': {'checkpoint_root': checkpoint, 'manifest_digest': manifest}}
+        return await self.train_native(request, cartridge, profile, owner)
 
     async def connect_source(self, request: dict, *, token: str | None = None) -> dict:
         """Q9/Q52: validate source access and record only an opaque credential reference."""

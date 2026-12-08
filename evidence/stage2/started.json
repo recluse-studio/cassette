@@ -1,0 +1,6 @@
+{
+  "stage": 2,
+  "started": "2026-12-08",
+  "test": "tests/test_stages.py::test_stage2_q52_q80_release_is_reproducible",
+  "result_file": "evidence/stage2/result.json"
+}

@@ -105,7 +105,18 @@ def main(argv=None):
     ask.add_argument('--drive-selection', required=True)
     ask.add_argument('--prompt', required=True)
     ask.add_argument('--max-tokens', type=int, default=64)
-    for command in (prepare, ask):
+    train = commands.add_parser('train', help='Fine-tune the model published on the selected drive; the same key resumes.')
+    train.add_argument('--drive-selection', required=True)
+    train.add_argument('--dataset', type=Path, required=True,
+                       help='JSON Lines file on the drive: instruction, optional context, and response per line.')
+    train.add_argument('--examples', type=int, default=250)
+    train.add_argument('--max-tokens', type=int, default=384)
+    train.add_argument('--layers', type=int, default=4, help='Adapt the feed-forward output of this many final layers.')
+    train.add_argument('--rank', type=int, default=8)
+    train.add_argument('--learning-rate', type=float, default=0.3)
+    train.add_argument('--epochs', type=int, default=1)
+    train.add_argument('--seed', type=int, default=20261206)
+    for command in (prepare, ask, train):
         command.add_argument('--key', default=None, help='Reuse this key to reconcile the same operation.')
     serve = commands.add_parser('serve', help='Offer the model published on the selected drive to a client program on this Mac.')
     serve.add_argument('--drive-selection', required=True)
@@ -206,7 +217,9 @@ def main(argv=None):
                         for event in broker.events(result['operation_id'])):
                     print('Drive check passed. Download remains paused.', file=sys.stderr)
                 else:
-                    print('Go paused at the physical drive qualification boundary. Model bytes have not been downloaded.', file=sys.stderr)
+                    print('Go paused at the physical drive qualification boundary. Model bytes have not been downloaded. '
+                          f"Run watch-remount {result['operation_id']}, unplug and replug the drive, then rerun go "
+                          f"with --key {request['idempotency_key']}.", file=sys.stderr)
         elif args.command == 'prepare':
             preparation = {'model_selection_id': args.model_selection, 'drive_selection_id': args.drive_selection}
             if args.acquisition:
@@ -221,6 +234,13 @@ def main(argv=None):
             result = asyncio.run(broker.ask_selected(request))
             if result['state'] == 'SUCCEEDED':
                 print(result['result']['text'], file=sys.stderr, flush=True)
+        elif args.command == 'train':
+            request.update(operation='train', target=args.drive_selection, arguments={'training': {
+                'drive_selection_id': args.drive_selection, 'dataset': str(args.dataset.resolve()),
+                **{key: getattr(args, key) for key in ('examples', 'max_tokens', 'layers', 'rank', 'learning_rate',
+                                                       'epochs', 'seed')}}})
+            print(f"Training on the drive; rerun with --key {request['idempotency_key']} to resume.", file=sys.stderr, flush=True)
+            result = asyncio.run(broker.train_selected(request))
         elif args.command == 'serve':
             async def serve():
                 cartridge, profile, owner, refs = await broker.serve_context(args.drive_selection)
