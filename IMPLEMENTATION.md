@@ -57,7 +57,7 @@ Hugging Face.
     `/tmp`) during the runs. Record the paths searched and anything found.
 11. Write `evidence/stage1/result.json` and finish the stage.
 
-### Stage 2 — Release
+### Stage 2 — Release (DONE 2026-12-08)
 
 Test: `test_stage2_q52_q80_release_is_reproducible`.
 

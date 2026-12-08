@@ -127,5 +127,6 @@
    "README after the walkthrough: IDs named as the operation_id field, first go's exit code 2 stated, training time corrected to the measured six minutes, ollama program requirement stated, note that a 25-example run changes answers only a little"
   ],
   "evidence_folder": "/Volumes/LaCie/drewwiberg-lacie/codex-runtime/cassette-stage2/walkthrough"
- }
+ },
+ "announcement_url": "https://github.com/recluse-studio/cassette/releases/tag/v0.1.0"
 }

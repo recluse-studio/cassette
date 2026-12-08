@@ -658,3 +658,12 @@ Restoration evidence and the replaced documents: /Volumes/LaCie/drewwiberg-lacie
   Python installed from scratch, a fresh clone from GitHub, and a new blank 20 GB APFS disk image
   `CassetteTest`; "unplug and replug" is an eject and reattach of that image. The tester is a fresh
   agent with no Cassette history.
+- 2026-12-08 Stage 2 passed. Release v0.1.0 at commit `73ef6f49`, published at
+  https://github.com/recluse-studio/cassette/releases/tag/v0.1.0 with Drew's approval (Claude Code
+  had blocked the first attempt). Clean-environment walkthrough by a fresh agent: 18 of 18
+  quick-start steps passed in 935 s. Download 373 s (270,898,452 bytes verified), prepare 42 s,
+  ask 42 s, train on 25 examples 349 s, `ollama run` against `cassette serve` 69 s, answering
+  "The capital of France is Paris...". Afterwards the README was reworded where the tester found it
+  unclear; no command changed. Stage tests with the drive check: 2 passed, 2 skipped. Full suite:
+  338 passed, 2 skipped. Evidence: `evidence/stage2/result.json` and
+  `/Volumes/LaCie/drewwiberg-lacie/codex-runtime/cassette-stage2/walkthrough/`.
