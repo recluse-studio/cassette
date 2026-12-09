@@ -1,0 +1,6 @@
+{
+  "stage": 3,
+  "started": "2026-12-08",
+  "test": "tests/test_stages.py::test_stage3_q70_q25_q28_q23_experiments_for_the_paper",
+  "result_file": "evidence/stage3/result.json"
+}

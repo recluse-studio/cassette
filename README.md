@@ -36,8 +36,9 @@ record is `evidence/stage1/result.json`.
 - Tinker and other hosted training services.
 - Large models. This release is tested only on small SmolLM models.
 - Hugging Face downloads. The code can download from Hugging Face, but this release proves only Ollama.
-- Save times on a spinning disk. Cassette was proved on a solid-state drive; checkpoint save
-  times on a spinning hard disk are not reported as working.
+- Fast saves on a spinning disk. The LaCie Rugged used here behaves as a hard disk: one forced
+  flush took 1.44 s (median). Training works on it because it saves once per update, but speed on a
+  spinning disk is not reported as working; see `paper/failures.md`.
 - Training methods other than adapter fine-tuning from the command line. Preference training and
   continued pretraining exist in the code but have no `cassette` command.
 

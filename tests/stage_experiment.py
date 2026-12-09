@@ -80,6 +80,17 @@ def split(args) -> None:
     order = list(range(len(rows)))
     random.Random(SPLIT_SEED).shuffle(order)
     heldout, train, skipped = [], [], 0
+    if args.same_as:
+        # Stage 3: the exact Stage 1 examples in the same roles, rendered with this model's own tokenizer and template.
+        reference = _read(Path(args.same_as))
+        for role, target in (("heldout", heldout), ("train", train)):
+            for item in reference[role]:
+                sequence = _sequence(cartridge, root, rows[item["id"]])
+                if len(sequence["tokens"]) > args.max_tokens:
+                    raise SystemExit(f"example {item['id']} renders to {len(sequence['tokens'])} tokens on this model")
+                target.append({"id": item["id"], "question": item["question"], "sequence": sequence,
+                               "same_tokens_as_reference": sequence == item["sequence"]})
+        skipped, order = reference["skipped_before_filled"], []
     for index in order:
         if len(heldout) == HELDOUT_COUNT and len(train) == args.train_count:
             break
@@ -149,7 +160,7 @@ def ask(args) -> None:
     _write(Path(args.run) / args.out, {"root": root, "identity": identity, "answers": answers})
 
 
-def _resource_profile(memory: dict) -> TrainingResourceProfile:
+def _resource_profile(memory: dict, compute_ns: int = 2_000_000_000) -> TrainingResourceProfile:
     """The admission profile of the 4 December run: the 14 November measured LaCie cartridge rates."""
     return TrainingResourceProfile(
         profile_evidence_digest=digest_bytes(b"lacie-cassette-cartridge-20261114-sha256:9c05858e35543979"),
@@ -161,7 +172,7 @@ def _resource_profile(memory: dict) -> TrainingResourceProfile:
         write_amplification_p95_numerator=2, write_amplification_p95_denominator=1,
         declared_endurance_bytes=500 * GIB, lifetime_written_bytes=1 * GIB,
         predicted_thermal_duty_ppm=400_000, maximum_thermal_duty_ppm=800_000, maximum_write_duty_ppm=800_000,
-        external_power=True, job_limit_seconds=48 * 3600, compute_nanoseconds_per_update_p95=2_000_000_000)
+        external_power=True, job_limit_seconds=48 * 3600, compute_nanoseconds_per_update_p95=compute_ns)
 
 
 def _adapters(runtime, targets: list[str], rank: int, scale: float, seed: int) -> dict:
@@ -207,7 +218,7 @@ def train(args) -> None:
         cartridge, base, "ADAPTER_SFT", adapters, [canonical_bytes({"sequence": s}) for s in sequences],
         epochs=settings["epochs"], learning_rate=settings["learning_rate"], precision="FP32", seed=settings["seed"],
         window_limit_bytes=settings["window_limit_bytes"], reference_root=None, beta=0.1, capacity_controller=owner,
-        resource_profile=_resource_profile(profile), memory_peak_bytes=runtime.declared_peak_bytes * 4 + window * 3)
+        resource_profile=_resource_profile(profile, settings.get("compute_ns_per_update", 2_000_000_000)), memory_peak_bytes=runtime.declared_peak_bytes * 4 + window * 3)
     prepared = time.monotonic() - started
     del runtime
     request = {"protocol_version": "1", "operation": "train", "target": load_root(cartridge, base)["identity"],
@@ -334,6 +345,7 @@ def main() -> None:
     s.add_argument("--dataset", required=True)
     s.add_argument("--train-count", type=int, required=True)
     s.add_argument("--max-tokens", type=int, required=True)
+    s.add_argument("--same-as", help="Render this earlier split's exact examples instead of drawing a new split.")
     for name in ("score", "ask"):
         c = commands.add_parser(name)
         c.add_argument("--root")

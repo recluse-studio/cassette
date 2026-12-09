@@ -3343,9 +3343,11 @@ class CanonicalBroker:
             # Q63/Q68: the tokenizer is read and verified once per root, not twice for every token.
             if decoder[0] != root_digest:
                 decoder[:] = root_digest, native_decoder(cartridge, root_digest)
-            previous_text = decoder[1](tokens[:len(emitted)])
+            # Q10: byte-level tokens can split one UTF-8 character; its incomplete tail decodes to U+FFFD and is held
+            # back until the next token completes it, so every emitted delta is final text.
+            previous_text = decoder[1](tokens[:len(emitted)]).rstrip("\ufffd")
             for index in range(len(emitted), len(tokens)):
-                current_text = decoder[1](tokens[:index + 1])
+                current_text = decoder[1](tokens[:index + 1]).rstrip("\ufffd")
                 if not current_text.startswith(previous_text):
                     _reject("CAPABILITY_MISMATCH", operation_id, "source tokenizer cannot emit a stable append-only text delta")
                 record = self._append(record, "output_delta", durable=False, payload={
