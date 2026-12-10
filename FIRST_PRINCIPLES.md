@@ -667,3 +667,46 @@ Restoration evidence and the replaced documents: /Volumes/LaCie/drewwiberg-lacie
   unclear; no command changed. Stage tests with the drive check: 2 passed, 2 skipped. Full suite:
   338 passed, 2 skipped. Evidence: `evidence/stage2/result.json` and
   `/Volumes/LaCie/drewwiberg-lacie/codex-runtime/cassette-stage2/walkthrough/`.
+- 2026-12-09 Stage 3 decisions. (1) Same data: `stage_experiment.py split --same-as` re-renders
+  Stage 1's exact 250 training and 50 held-out Dolly IDs in the same roles for each model; SmolLM
+  360M and 1.7B use the same tokenizer and chat template as 135M, and no example exceeded 384
+  tokens. (2) Same training: rank 8 LoRA on the `down` projection of the last four layers (135M
+  layers 26-29 of 30, 360M 28-31 of 32, 1.7B 20-23 of 24), learning rate 1.0, one epoch, seed
+  20261206, as in Stage 1, so the three models differ only in size. (3) In-memory comparison:
+  mlx-lm 0.32.2 (MLX 0.32.5) in its own virtual environment on the LaCie. The Ollama GGUF already on the cartridge
+  is converted locally (Cassette's own GGUF header reader for names and shapes, numpy for the
+  F16 bytes, Q/K rows restored to Hugging Face order) to FP32 safetensors; no new download. The
+  baseline reproduces Cassette's LoRA exactly: lora_a = A^T, lora_b = B^T, the same Gaussian
+  initialisation order, one SGD update per (example, layer) in Cassette's window order, and the
+  same masked mean loss. Its untrained held-out loss must equal Cassette's or the run stops; it did
+  for all three (2.98607, 2.89816, 2.57503). (4) Streaming fix: byte-level tokens can split a UTF-8
+  character; 360M's first answer stopped on the partial character (U+FFFD). The broker now holds
+  the incomplete tail back until the next token completes it. (5) Memory bound: Cassette refused to
+  score or train 1.7B because its training peak was charged as four copies of the model (41.8 GB
+  against 17.2 GB admitted), which Q47 does not say. The bound is now derived from the graph: the
+  declared peak once, plus each node's retained output and each attention node's probabilities,
+  doubled for the gradients, plus three adapter windows. Measured peaks of the real objective
+  (0.97, 1.97, 8.00 GB) sit under the new bounds (4.57, 6.63, 15.40 GB) for 135M, 360M and 1.7B.
+  Swap was not clean: swap in use rose from 2.6 GB to 5.8 GB across the 1.7B preparation and the
+  in-memory mlx-lm run. During Cassette's 1.7B drive run, swap in use stayed at or below 5.6 GB and
+  was 4.8 GB after it, but macOS swapped out 4,572,403 pages (69 GiB at 16 KiB) between 23:17 and
+  02:01 while the Cassette process held 8.6 GB and other applications were open. This was not
+  attributed to Cassette or ruled out; Q47's no-swap-growth check is therefore not claimed for 1.7B. (6) The README had called the LaCie a solid-state drive; it is a
+  spinning disk, and the README now says so.
+  (7) The internal-disk scan now records files it cannot read (macOS's own `/private/var/vm/sleepimage`)
+  as unreadable and classifies them by name only, instead of stopping.
+- 2026-12-10 Stage 3 passed. Same 250 training and 50 held-out Dolly examples on all three models;
+  1,000 drive updates each. Held-out mean loss, before and after training on the drive, with the
+  paired bootstrap (seed 20261206, 10,000 trials) one-sided 95% upper bound of the change:
+  135M 2.98607 to 2.41521, 50/50 improved, bound -0.4674 (Stage 1); 360M 2.89816 to 2.19204, 49/50
+  improved, bound -0.5788; 1.7B 2.57503 to 2.00526, 50/50 improved, bound -0.4749. Drive training
+  time and bytes written: 135M 3,283 s, 589,426,688 bytes; 360M 4,615 s, 869,109,760 bytes; 1.7B
+  7,177 s, 2,152,173,568 bytes. The same training in memory with mlx-lm ended at 2.41739 (126.2 s),
+  2.19429 (299.0 s) and 1.98271 (712.9 s); the drive runs are 26, 15 and 10 times slower. The
+  drive and in-memory results agree to 0.002 for 135M and 360M; for 1.7B the drive run ends 0.023
+  higher, a gap this stage measured but did not explain. Resume: each model was stopped by SIGINT at
+  update 500 (135M at 502) and resumed; every resumed adapter digest equals its unbroken run's
+  (360M `sha256:de2e9da9...`, 1.7B `sha256:07918f5d...`). All 5 test answers changed for each
+  model. No model or training file appeared on the internal disk. Stage tests with the drive check:
+  3 passed, 1 skipped (Stage 4). Full suite: 339 passed, 1 skipped. Evidence:
+  `evidence/stage3/result.json` and `evidence/stage3/memory-bound/`.

@@ -1,5 +1,4 @@
 # stage_memory_bound.py — Stage 3 measurement helper: real MLX peak of Cassette's ADAPTER_SFT objective against the Q47 training bound; depends on tests/stage_experiment.py, store.py.
-# the deepest adapter window and on the shallowest) against candidate bounds; writes nothing to the cartridge.
 import json, sys, time
 sys.path.insert(0, '/Volumes/LaCie/drewwiberg-lacie/cassette'); sys.path.insert(0, '/Volumes/LaCie/drewwiberg-lacie/cassette/tests')
 import stage_experiment as se

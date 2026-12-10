@@ -281,16 +281,20 @@ def scan(args) -> None:
     # only files whose bytes are model or training data count against Q23.
     candidates = []
     for path in found:
-        with open(path, "rb") as handle:
-            head = handle.read(16)
+        # A system file this user cannot read (such as macOS's sleepimage) is still recorded, classified by name only.
+        try:
+            with open(path, "rb") as handle:
+                head = handle.read(16)
+        except PermissionError:
+            head = None
         info = os.stat(path)
-        safetensors = len(head) >= 10 and head[8:10] == b'{"'
-        model = (head[:4] == b"GGUF" or safetensors
+        safetensors = head is not None and len(head) >= 10 and head[8:10] == b'{"'
+        model = ((head or b"")[:4] == b"GGUF" or safetensors
                  or path.endswith((".gguf", ".safetensors", ".npz", ".mlx", ".bin", ".pt", ".pth")))
         candidates.append({"path": path, "bytes": info.st_size, "created": info.st_birthtime,
                            "modified": info.st_mtime, "created_during_run": info.st_birthtime > marker.stat().st_mtime,
                            "kind": subprocess.run(["file", "-b", path], capture_output=True, text=True).stdout.strip(),
-                           "model_or_training_data": model})
+                           "readable": head is not None, "model_or_training_data": model})
     _write(Path(args.run) / args.out, {"paths": args.paths, "excluded": args.exclude, "since": marker.stat().st_mtime,
                                        "large_files_modified": candidates,
                                        "model_sized_files": [item["path"] for item in candidates

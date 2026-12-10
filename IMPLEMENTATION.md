@@ -76,7 +76,7 @@ Test: `test_stage2_q52_q80_release_is_reproducible`.
 5. Write the announcement in `docs/release/announcement.md`. Drew posts it. Record the link.
 6. If the only thing missing is Drew's announcement link, start Stage 3 and come back.
 
-### Stage 3 — Experiments for the paper
+### Stage 3 — Experiments for the paper (started 2026-12-08; DONE 2026-12-10)
 
 Test: `test_stage3_q70_q25_q28_q23_experiments_for_the_paper`.
 
