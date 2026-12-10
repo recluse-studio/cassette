@@ -1,0 +1,48 @@
+arXiv Submission Package (PDF-only preprint)
+============================================
+File to upload: paper/submissions/arxiv/cassette-arxiv.pdf
+PDF Producer: Skia/PDF (non-TeX PDF built with pandoc + Chrome; accepted by arXiv as PDF-only submission).
+
+Title:
+Training a Language Model Where It Sits on an External Drive, with Every Byte Verified
+
+Authors:
+Drew Wiberg
+
+Affiliation (optional):
+Recluse Studio
+
+Primary Category:
+cs.LG (Machine Learning)
+
+Cross-list Categories:
+cs.DC (Distributed, Parallel, and Cluster Computing)
+cs.OS (Operating Systems)
+
+Abstract (278 words):
+Fine-tuning small language models on personal computers is now routine, but the state around the
+arithmetic is handled loosely: models sit in caches under mutable names, training state is saved
+occasionally to ordinary files, crashes lose work, and a trained adapter is not bound to the exact
+model it was trained on. This paper describes Cassette, a system in which an external drive is the
+sole durable home of a model's whole training life. Every object on the drive is named by the
+BLAKE3 digest of its content and verified when read; every training update is committed by a fixed
+order of write, read-back check, forced flush and atomic pointer publication; and the trained model
+is a new content-addressed root whose parent is the exact base model. We train LoRA adapters on
+SmolLM models of 135M, 360M and 1.7B parameters, downloaded at full precision from Ollama, using 250
+Dolly examples on a MacBook Air with a 5 TB external hard disk. Held-out cross-entropy falls by 0.570
+to 0.706 nats per token on all three models, with one-sided 95% paired-bootstrap upper bounds of at
+most -0.467. An independent in-memory implementation with mlx-lm reaches the same trained model to
+within 1.8e-5 per held-out example. Runs killed at their 500th update and resumed end with
+bit-identical adapters. No model or training file reaches the internal disk. The cost is time:
+training on the drive is 16 to 41 times slower than in memory, mostly because of forced flushes to a
+spinning disk. We also report what failed, including an attempt to run models larger than memory by
+compiling their weights, which was measured at 9,535 days for one matrix and withdrawn.
+
+Comments (optional):
+71 references; companion code at https://github.com/recluse-studio/cassette (v0.1.0, Apache-2.0)
+
+License recommendation:
+CC BY 4.0 (matches TMLR's CC BY 4.0 publication license)
+
+Notes:
+- After submitting on arXiv (https://arxiv.org/submit), note your submission/preprint link to record in evidence/stage4/result.json.
