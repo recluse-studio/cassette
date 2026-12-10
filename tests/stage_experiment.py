@@ -218,7 +218,7 @@ def train(args) -> None:
         cartridge, base, "ADAPTER_SFT", adapters, [canonical_bytes({"sequence": s}) for s in sequences],
         epochs=settings["epochs"], learning_rate=settings["learning_rate"], precision="FP32", seed=settings["seed"],
         window_limit_bytes=settings["window_limit_bytes"], reference_root=None, beta=0.1, capacity_controller=owner,
-        resource_profile=_resource_profile(profile, settings.get("compute_ns_per_update", 2_000_000_000)), memory_peak_bytes=runtime.declared_peak_bytes * 4 + window * 3)
+        resource_profile=_resource_profile(profile, settings.get("compute_ns_per_update", 2_000_000_000)), memory_peak_bytes=runtime.training_peak_bytes(window))
     prepared = time.monotonic() - started
     del runtime
     request = {"protocol_version": "1", "operation": "train", "target": load_root(cartridge, base)["identity"],

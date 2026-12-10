@@ -2183,7 +2183,7 @@ class CanonicalBroker:
                                     for _ in range(args['rank'])], 'b': [[0.0] * args['rank'] for _ in range(rows)],
                               'scale': 1.0}
         window = max(len(a['a']) * (len(a['a'][0]) + len(a['b'])) * 4 for a in adapters.values())
-        peak = runtime.declared_peak_bytes * 4 + window * 3
+        peak = runtime.training_peak_bytes(window)
         del runtime
         checkpoint, manifest = await asyncio.to_thread(
             prepare_native_training, cartridge, base, 'ADAPTER_SFT', adapters,

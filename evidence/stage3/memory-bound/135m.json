@@ -1,0 +1,52 @@
+{
+ "cartridge": "/Volumes/CassetteCartridge/Stage1Smol135",
+ "nodes": 423,
+ "layers": 30,
+ "horizon": 381,
+ "parameter_bytes": 538060032,
+ "declared_peak_bytes": 3084281952,
+ "available_bytes": 17162698752,
+ "window_bytes": 67584,
+ "current_bound": 12337330560,
+ "capture_style_bound": 34770419808,
+ "measured": [
+  {
+   "tokens": 381,
+   "target": "blk.26.ffn_down.weight",
+   "peak": 967862340,
+   "seconds": 2.2418055841699243
+  },
+  {
+   "tokens": 381,
+   "target": "blk.29.ffn_down.weight",
+   "peak": 786026948,
+   "seconds": 0.43414066708646715
+  },
+  {
+   "tokens": 380,
+   "target": "blk.26.ffn_down.weight",
+   "peak": 966928320,
+   "seconds": 0.4909520838409662
+  },
+  {
+   "tokens": 380,
+   "target": "blk.29.ffn_down.weight",
+   "peak": 785404332,
+   "seconds": 0.4670785421039909
+  },
+  {
+   "tokens": 377,
+   "target": "blk.26.ffn_down.weight",
+   "peak": 962471476,
+   "seconds": 0.47506062500178814
+  },
+  {
+   "tokens": 377,
+   "target": "blk.29.ffn_down.weight",
+   "peak": 783421796,
+   "seconds": 0.4591071249451488
+  }
+ ],
+ "max_measured_peak": 967862340,
+ "mlx_active_after": 538060040
+}

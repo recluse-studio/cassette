@@ -4204,6 +4204,19 @@ class NativeTransformer:
                 "graph_digest": _digest(self.graph), "root_digest": self.root_digest,
                 "ablated_contributions": list(ablate), "declared_peak_bytes": capture_peak}
 
+    def training_peak_bytes(self, window_bytes: int, sequences: int = 1) -> int:
+        """Q23/Q47: one differentiated window holds the admitted graph once (|W|+|C|+|K|+|A| in declared_peak_bytes),
+        every node's output and each attention node's probabilities retained for the backward pass, the same-shaped
+        gradients flowing back through them (hence twice), per differentiated sequence, and three adapter windows."""
+        graph, widths, probabilities = self.graph, {}, 0
+        for node in graph["nodes"]:
+            shape = self.maps[node["weights"][0]]["shape"] if node["weights"] else None
+            widths[node["id"]] = (shape[-1] if node["operator"] == "embedding" else shape[0]) if shape else max(
+                (widths[name] for name in node["inputs"] if name in widths), default=graph["hidden_size"])
+            probabilities += node["parameters"]["heads"] * self.horizon if node["operator"] == "attention" else 0
+        retained = 4 * self.horizon * (sum(widths.values()) + probabilities)
+        return self.declared_peak_bytes + 2 * sequences * retained + 3 * window_bytes
+
     def objective(self, operation: str, batch: dict, adapters: dict, *,
                   differentiate: str | None = None, reference=None, beta: float = 0.1,
                   training_context: dict | None = None) -> dict:
@@ -4220,7 +4233,7 @@ class NativeTransformer:
             self._factor_shape(name, record)
             return record
         window_bytes = max(self._factor_shape(name, factors(name)) for name in adapters)
-        training_peak = self.declared_peak_bytes * 4 + window_bytes * 3
+        training_peak = self.training_peak_bytes(window_bytes, 2 if operation == "OFFLINE_ADAPTER_DPO" else 1)
         if training_peak > self.available_bytes:
             raise _error("MEMORY_BUDGET_EXCEEDED", operation, "Q23/Q47: full-graph gradient memory", "declared activation and adapter-gradient peak exceeds admitted memory")
         active_record = {} if differentiate is None else factors(differentiate)

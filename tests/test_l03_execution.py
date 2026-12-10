@@ -106,8 +106,8 @@ def test_q21_q24_q25_q72_q73_native_objectives_windows_and_publication(tmp_path)
                 bounded = NativeTransformer(cartridge, root, PROFILE, 'bounded', 'blake3:'+'0'*64,
                                             purpose='EXACT_SOURCE_TRAINING', horizon=len(sequence['tokens']))
                 assert bounded.declared_peak_bytes < runtime.declared_peak_bytes
-                target_avail = bounded.declared_peak_bytes * 4 + 32_768
-                assert target_avail < runtime.declared_peak_bytes * 4
+                target_avail = bounded.training_peak_bytes(0) + 32_768
+                assert target_avail < runtime.training_peak_bytes(0)
                 train_profile = {**PROFILE, 'other_observed_bytes': runtime.available_bytes - target_avail}
             with closing(CanonicalBroker(cartridge/'operations')) as broker:
                 operation_result = asyncio.run(broker.train_native(request, cartridge, train_profile, owner))
