@@ -677,8 +677,9 @@ Restoration evidence and the replaced documents: /Volumes/LaCie/drewwiberg-lacie
   is converted locally (Cassette's own GGUF header reader for names and shapes, numpy for the
   F16 bytes, Q/K rows restored to Hugging Face order) to FP32 safetensors; no new download. The
   baseline reproduces Cassette's LoRA exactly: lora_a = A^T, lora_b = B^T, the same Gaussian
-  initialisation order, one SGD update per (example, layer) in Cassette's window order, and the
-  same masked mean loss. Its untrained held-out loss must equal Cassette's or the run stops; it did
+  initialisation order, the same masked mean loss, and Cassette's schedule: one gradient per
+  (example, window) with every adapter at its start-of-example value, the four updates applied
+  together when the example ends (corrected 2026-12-10; see the Stage 3 correction below). Its untrained held-out loss must equal Cassette's or the run stops; it did
   for all three (2.98607, 2.89816, 2.57503). (4) Streaming fix: byte-level tokens can split a UTF-8
   character; 360M's first answer stopped on the partial character (U+FFFD). The broker now holds
   the incomplete tail back until the next token completes it. (5) Memory bound: Cassette refused to
@@ -701,12 +702,18 @@ Restoration evidence and the replaced documents: /Volumes/LaCie/drewwiberg-lacie
   135M 2.98607 to 2.41521, 50/50 improved, bound -0.4674 (Stage 1); 360M 2.89816 to 2.19204, 49/50
   improved, bound -0.5788; 1.7B 2.57503 to 2.00526, 50/50 improved, bound -0.4749. Drive training
   time and bytes written: 135M 3,283 s, 589,426,688 bytes; 360M 4,615 s, 869,109,760 bytes; 1.7B
-  7,177 s, 2,152,173,568 bytes. The same training in memory with mlx-lm ended at 2.41739 (126.2 s),
-  2.19429 (299.0 s) and 1.98271 (712.9 s); the drive runs are 26, 15 and 10 times slower. The
-  drive and in-memory results agree to 0.002 for 135M and 360M; for 1.7B the drive run ends 0.023
-  higher, a gap this stage measured but did not explain. Resume: each model was stopped by SIGINT at
+  7,177 s, 2,152,173,568 bytes. The same training in memory with mlx-lm, on Cassette's schedule, ended at
+  2.41521 (80.2 s), 2.19204 (187.1 s) and 2.00526 (460.7 s); the drive runs are 41, 25 and 16 times
+  slower. Drive and memory agree on every held-out example to within 2.9e-6, 4.5e-6 and 1.8e-5. Resume: each model was stopped by SIGINT at
   update 500 (135M at 502) and resumed; every resumed adapter digest equals its unbroken run's
   (360M `sha256:de2e9da9...`, 1.7B `sha256:07918f5d...`). All 5 test answers changed for each
   model. No model or training file appeared on the internal disk. Stage tests with the drive check:
   3 passed, 1 skipped (Stage 4). Full suite: 339 passed, 1 skipped. Evidence:
   `evidence/stage3/result.json` and `evidence/stage3/memory-bound/`.
+- 2026-12-10 Stage 3 correction. The first in-memory comparison applied each adapter window's
+  update before computing the next window's gradient; Cassette computes all four gradients of an
+  example from the start-of-example factors and applies them together. That first version ended at
+  2.41739, 2.19429 and 1.98271, which looked like a 0.002 to 0.023 drive-versus-memory gap. With the
+  schedule matched, the gap disappears (numbers above), so it came from the comparison, not from the
+  drive. The first version's script and records are kept beside the new ones, suffixed
+  `.sequential-20261209`, in `/Volumes/LaCie/drewwiberg-lacie/codex-runtime/cassette-stage3/baseline/`.
