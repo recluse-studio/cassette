@@ -1,0 +1,39 @@
+name: Bug Report
+description: Report a defect, crash, verification failure, or unexpected error in Cassette.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the bug and the exact command you ran.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen instead?
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Mac & External Drive
+      placeholder: "e.g., MacBook Air M4 24 GB, macOS 15.x, Samsung T7 2 TB (APFS, USB-C)"
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model & Dataset
+      placeholder: "e.g., smollm:135m-instruct-v0.2-fp16, Dolly 15k (25 examples)"
+  - type: textarea
+    id: output
+    attributes:
+      label: JSON output / Traceback
+      description: Paste the exact JSON error line or traceback (redact any tokens).
+      render: shell
+    validations:
+      required: true

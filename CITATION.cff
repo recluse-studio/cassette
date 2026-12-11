@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+title: "Cassette: Training a Language Model Where It Sits on an External Drive, with Every Byte Verified"
+message: "If you use Cassette or its measured results in your work, please cite it using the metadata below."
+type: software
+authors:
+  - name: "Drew Wiberg"
+    affiliation: "Recluse Studio"
+repository-code: "https://github.com/recluse-studio/cassette"
+url: "https://github.com/recluse-studio/cassette"
+license: "Apache-2.0"
+version: "0.1.0"
+date-released: "2026-12-08"
+keywords:
+  - apple-silicon
+  - mlx
+  - ollama
+  - lora
+  - fine-tuning
+  - content-addressed-storage
+  - crash-consistency
+  - external-storage
+  - local-llm

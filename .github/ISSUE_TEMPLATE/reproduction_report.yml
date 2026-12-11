@@ -1,0 +1,31 @@
+name: Reproduction Report
+description: Share a measured run on your Apple Silicon Mac and external drive.
+title: "[Reproduction]: "
+labels: ["reproduction"]
+body:
+  - type: input
+    id: hardware
+    attributes:
+      label: Mac, macOS & External Drive
+      placeholder: "e.g., Mac Studio M2 Max 64 GB, macOS 15.x, NVMe USB4 SSD (APFS)"
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model tested
+      placeholder: "e.g., smollm:360m-instruct-v0.2-fp16"
+    validations:
+      required: true
+  - type: textarea
+    id: metrics
+    attributes:
+      label: Measured results
+      description: Include base loss, trained loss, total training time, bytes written, and whether interrupt/resume produced bit-identical weights.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes or anomalies
+      description: Anything unexpected (flush latency, memory pressure, Ollama client behavior, etc.).

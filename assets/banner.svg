@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="Cassette — Train and run language models directly from an external drive on Apple Silicon">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b0d12"/>
+      <stop offset="55%" stop-color="#121621"/>
+      <stop offset="100%" stop-color="#0d1117"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#ef4444"/>
+    </linearGradient>
+    <linearGradient id="shell" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1e2433"/>
+      <stop offset="100%" stop-color="#131722"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#ffffff" stroke-opacity="0.035" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1200" height="320" rx="16" fill="url(#bg)"/>
+  <rect width="1200" height="320" rx="16" fill="url(#grid)"/>
+  <rect x="0" y="0" width="1200" height="4" rx="2" fill="url(#accent)"/>
+
+  <!-- Left: Cassette Cartridge Graphic -->
+  <g transform="translate(64, 58)">
+    <rect x="0" y="0" width="286" height="196" rx="14" fill="url(#shell)" stroke="#334155" stroke-width="2"/>
+    <circle cx="18" cy="18" r="4" fill="#0b0d12" stroke="#475569" stroke-width="1.2"/>
+    <circle cx="268" cy="18" r="4" fill="#0b0d12" stroke="#475569" stroke-width="1.2"/>
+    <circle cx="18" cy="178" r="4" fill="#0b0d12" stroke="#475569" stroke-width="1.2"/>
+    <circle cx="268" cy="178" r="4" fill="#0b0d12" stroke="#475569" stroke-width="1.2"/>
+
+    <rect x="20" y="22" width="246" height="92" rx="6" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
+    <rect x="20" y="22" width="246" height="18" rx="4" fill="url(#accent)"/>
+    <text x="30" y="34" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="700" fill="#0b0d12" letter-spacing="1.4">APFS CARTRIDGE · BLAKE3 VERIFIED</text>
+
+    <rect x="48" y="54" width="190" height="46" rx="8" fill="#090c10" stroke="#334155" stroke-width="1.2"/>
+    <circle cx="96" cy="77" r="16" fill="none" stroke="#f59e0b" stroke-width="2.5"/>
+    <circle cx="96" cy="77" r="6" fill="#1e293b" stroke="#94a3b8" stroke-width="1.2"/>
+    <line x1="96" y1="64" x2="96" y2="70" stroke="#f59e0b" stroke-width="1.8"/>
+    <line x1="96" y1="84" x2="96" y2="90" stroke="#f59e0b" stroke-width="1.8"/>
+    <line x1="83" y1="77" x2="89" y2="77" stroke="#f59e0b" stroke-width="1.8"/>
+    <line x1="103" y1="77" x2="109" y2="77" stroke="#f59e0b" stroke-width="1.8"/>
+
+    <circle cx="190" cy="77" r="16" fill="none" stroke="#94a3b8" stroke-width="2.5"/>
+    <circle cx="190" cy="77" r="6" fill="#1e293b" stroke="#94a3b8" stroke-width="1.2"/>
+    <line x1="190" y1="64" x2="190" y2="70" stroke="#94a3b8" stroke-width="1.8"/>
+    <line x1="190" y1="84" x2="190" y2="90" stroke="#94a3b8" stroke-width="1.8"/>
+
+    <rect x="122" y="72" width="42" height="10" rx="2" fill="#1e293b"/>
+    <rect x="124" y="74" width="26" height="6" rx="1" fill="#f59e0b"/>
+
+    <path d="M 48 196 L 62 146 L 224 146 L 238 196 Z" fill="#0f172a" stroke="#334155" stroke-width="1.4"/>
+    <circle cx="88" cy="174" r="7" fill="#0b0d12" stroke="#475569" stroke-width="1.5"/>
+    <circle cx="198" cy="174" r="7" fill="#0b0d12" stroke="#475569" stroke-width="1.5"/>
+    <rect x="118" y="166" width="50" height="14" rx="3" fill="#0b0d12" stroke="#475569" stroke-width="1.2"/>
+    <text x="143" y="176" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.5" fill="#94a3b8">F_FULLFSYNC</text>
+  </g>
+
+  <!-- Right: Typography & Spec Pills -->
+  <g transform="translate(402, 72)">
+    <text x="0" y="0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600" fill="#f59e0b" letter-spacing="2.4">RECLUSE STUDIO · OPEN SOURCE · v0.1.0</text>
+    <text x="0" y="64" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="62" font-weight="800" fill="#f8fafc" letter-spacing="-1.5">Cassette</text>
+    <text x="0" y="106" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="20" fill="#cbd5e1">Download, run, fine-tune, and serve language models directly</text>
+    <text x="0" y="133" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="20" fill="#cbd5e1">from an external drive on Apple Silicon — with every byte verified.</text>
+
+    <g transform="translate(0, 162)" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600">
+      <rect x="0" y="0" width="166" height="30" rx="6" fill="#1e293b" stroke="#334155"/>
+      <text x="83" y="19" text-anchor="middle" fill="#f8fafc">0 internal disk writes</text>
+
+      <rect x="178" y="0" width="168" height="30" rx="6" fill="#1e293b" stroke="#334155"/>
+      <text x="262" y="19" text-anchor="middle" fill="#f8fafc">Bit-identical resume</text>
+
+      <rect x="358" y="0" width="168" height="30" rx="6" fill="#1e293b" stroke="#334155"/>
+      <text x="442" y="19" text-anchor="middle" fill="#f8fafc">BLAKE3 lineage roots</text>
+
+      <rect x="538" y="0" width="180" height="30" rx="6" fill="#1e293b" stroke="#334155"/>
+      <text x="628" y="19" text-anchor="middle" fill="#f59e0b">1 Python process · MLX</text>
+    </g>
+  </g>
+</svg>
