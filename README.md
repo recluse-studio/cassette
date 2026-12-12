@@ -212,7 +212,7 @@ The full technical paper—covering system design, mathematical definitions, thr
 - **Paper (PDF):** [`paper/cassette.pdf`](paper/cassette.pdf)
 - **Paper (Markdown):** [`paper/cassette.md`](paper/cassette.md)
 - **Failure report:** [`paper/failures.md`](paper/failures.md)
-- **Raw stage evidence:** [`evidence/stage1/`](evidence/stage1/), [`evidence/stage2/`](evidence/stage2/), [`evidence/stage3/`](evidence/stage3/), [`evidence/stage4/`](evidence/stage4/)
+- **Raw stage evidence:** [`evidence/stage1/`](evidence/stage1/), [`evidence/stage2/`](evidence/stage2/), [`evidence/stage3/`](evidence/stage3/)
 
 If you use Cassette or cite its measurements (see also [`CITATION.cff`](CITATION.cff)):
 
@@ -241,9 +241,7 @@ If you use Cassette or cite its measurements (see also [`CITATION.cff`](CITATION
 | [`ORIGINAL_REMIT.md`](ORIGINAL_REMIT.md) | Original product intent and recorded amendments. |
 | [`AGENTS.md`](AGENTS.md) | Layering, durability, one-writer, and accounting rules. |
 | [`MATHS.md`](MATHS.md) | Mathematical foundation for plans and certificates. |
-| [`FIRST_PRINCIPLES.md`](FIRST_PRINCIPLES.md) | Engineering decision log, measured numbers, and evidence links. |
 | [`IMPLEMENTATION.md`](IMPLEMENTATION.md) | Complete staged build history and verification queue. |
-| [`BUILD_STORY.md`](BUILD_STORY.md) | Narrative build history from first commit to release. |
 | [`research/RESEARCH.md`](research/RESEARCH.md) | Answered engineering questions (Q1–Q80) and acceptance checks. |
 | [`research/ACCEPTANCE_MATRIX.yaml`](research/ACCEPTANCE_MATRIX.yaml) | Complete acceptance matrix. |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Development setup, testing, architecture rules, and reproduction reports. |

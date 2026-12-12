@@ -207,7 +207,7 @@ by the specification restoration. Its owners retain their files and checks.
 
 <!-- CASSETTE_RESEARCH_ROOTS_BEGIN -->
 ```json
-["pure_math_astra", "pure_math_lab"]
+[]
 ```
 <!-- CASSETTE_RESEARCH_ROOTS_END -->
 
